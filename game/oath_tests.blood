@@ -1,0 +1,25 @@
+namespace bibo.oath_tests
+
+priv fn verdict(loopholes: u64, answers: u64) -> verify.Proof<bibo.oath.Step> { bibo.oath.explore(bibo.oath.Rules { loopholes, answers }) }
+
+test "the plain oath holds in every reachable state" { verdict(0, 0).assert_proved() }
+
+test "every loophole breaks it" {
+    for bit in 0..4u64 {
+        let one: u64 = if bit == 0 { 1 } else if bit == 1 { 2 } else if bit == 2 { 4 } else { 8 }
+        verdict(one, 0).assert_violated()
+    }
+}
+
+test "watching the gate stops parole and deals, but not a dead man" {
+    verdict(bibo.oath.PAROLE() | bibo.oath.DEAL(), bibo.oath.EYES_ON_GATE()).assert_proved()
+    verdict(bibo.oath.FAKE_DEATH(), bibo.oath.EYES_ON_GATE()).assert_violated()
+}
+
+test "three answers close all four loopholes, and no two do" {
+    verdict(15, 7).assert_proved()
+    for answers in 0..16u64 {
+        let used = (answers & 1) + (answers / 2 & 1) + (answers / 4 & 1) + (answers / 8 & 1)
+        if used < 3 { verdict(15, answers).assert_violated() }
+    }
+}

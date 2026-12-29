@@ -1,0 +1,10 @@
+/// Blood In Blood Out: a prison-gang tactics game set inside a heart.
+/// The rules and the oath checker are Blood, compiled to WebAssembly. The page only draws.
+Package {
+    name: "bibo"
+    toolchain: "0.0.26"
+    deps: [Dep { name: "verify", source: .Blood, caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bibo_*"] }
+}
