@@ -1,0 +1,33 @@
+namespace bibo.run_tests
+
+priv fn still() -> bibo.run.Input { bibo.run.Input { mx: 0.0, my: 0.0, ax: 0.0, ay: 0.0, dash: false } }
+
+test "blood out: do nothing and you bleed to death" {
+    let g = bibo.run.start(1)
+    for _i in 0..1800 { g.step(still()) }
+    assert g.dead
+}
+
+test "blood in: a dash kills, refills you and comes straight back" {
+    let g = bibo.run.start(1)
+    g.wave = 1
+    g.wave_left = 99.0
+    g.spawn_in = 99.0
+    for k in 0..4 { g.foes.push(bibo.run.Foe { kind: .Aspirin, x: 1050.0 + k.to_f64() * 4.0, y: 600.0, r: 30.0, arriving: 0.0, clock: 9.0 }) }
+    g.blood = 50.0
+    g.step(bibo.run.Input { mx: 0.0, my: 0.0, ax: 1.0, ay: 0.0, dash: true })
+    for _i in 0..8 { g.step(still()) }
+    assert g.kills >= 1
+    assert g.blood > 50.0
+    assert g.dash_wait <= 0.0
+}
+
+test "any run: you stay in the arena and blood stays in the vial" (seed: u64, mut t: std.Tape) {
+    let g = bibo.run.start(seed + 3)
+    for _i in 0..400 {
+        g.step(bibo.run.Input { mx: t.pick(3).to_f64() - 1.0, my: t.pick(3).to_f64() - 1.0, ax: t.pick(3).to_f64() - 1.0, ay: t.pick(3).to_f64() - 1.0, dash: t.pick(6) == 0 })
+        assert g.blood >= 0.0 && g.blood <= 100.0
+        assert g.x >= 36.0 && g.x <= 1764.0 && g.y >= 36.0 && g.y <= 1164.0
+        assert g.foes.len() <= 90
+    }
+}

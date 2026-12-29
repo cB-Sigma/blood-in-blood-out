@@ -1,0 +1,30 @@
+// All sound is made here, from oscillators and noise. The beat follows the wave and the combo.
+const Sound = (() => {
+  let c, out, noise, next = 0, beat = 0, on = true, heat = 0, bpm = 124, playing = false;
+  const tone = (f, t, len, g, type = 'sine', to = f) => { const o = c.createOscillator(), a = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + len); a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(a).connect(out); o.start(t); o.stop(t + len); };
+  const hiss = (t, len, g, f, q = 1) => { const s = c.createBufferSource(), a = c.createGain(), b = c.createBiquadFilter(); s.buffer = noise; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(.001, t + len); s.connect(b).connect(a).connect(out); s.start(t, Math.random() * .5, len); };
+  const RIFF = [41.2, 41.2, 82.4, 41.2, 49, 41.2, 61.7, 55], UP = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
+  function schedule() {
+    if (!playing) return;
+    if (next < c.currentTime) next = c.currentTime + .03;
+    while (next < c.currentTime + .14) {
+      const step = beat % 16;
+      if (step % 4 === 0) tone(150, next, .2, .7, 'sine', 42);
+      if (step % 4 === 3 && step > 8) tone(110, next, .12, .35, 'sine', 45);
+      if (step % 2 === 0) tone(RIFF[(step >> 1) % 8] * (heat > 6 && step % 4 === 2 ? 2 : 1), next, .16, .2, 'sawtooth');
+      if (heat > 1 && step % 4 === 2) hiss(next, .05, .22, 8000);
+      if (heat > 3 && step % 8 === 4) hiss(next, .16, .4, 1800, .7);
+      if (heat > 5) tone(164.8 * 2 ** (UP[(beat * 3) % 7] / 12), next, .09, .07, 'square');
+      beat++; next += 60 / bpm / 4;
+    }
+  }
+  return {
+    wake() { if (!c) { c = new (window.AudioContext || window.webkitAudioContext)(); const k = c.createDynamicsCompressor(); out = c.createGain(); out.gain.value = on ? .5 : 0; out.connect(k).connect(c.destination); noise = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; setInterval(schedule, 40); } c.resume(); },
+    play(v) { playing = v; }, mood(mult, wave) { heat = mult + Math.min(wave / 3, 3); bpm = 124 + Math.min(wave * 3, 36) + mult * 2; },
+    mute() { on = !on; if (out) out.gain.value = on ? .5 : 0; return on; }, get on() { return on; },
+    kill(n) { if (!c) return; const t = c.currentTime; tone(220 * 2 ** (UP[Math.min(n, 60) % 11] / 12 + Math.min(n / 11 | 0, 2)), t, .14, .22, 'triangle'); hiss(t, .09, .5, 900, .6); tone(180, t, .08, .4, 'square', 50); },
+    dash() { c && hiss(c.currentTime, .12, .3, 2600, .8); }, blast() { if (!c) return; const t = c.currentTime; hiss(t, .4, 1, 300, .4); tone(120, t, .4, .8, 'sine', 28); },
+    hurt() { if (!c) return; tone(240, c.currentTime, .25, .5, 'sawtooth', 60); }, gift() { if (!c) return; [0, 4, 7, 12].forEach((n, i) => tone(440 * 2 ** (n / 12), c.currentTime + i * .05, .15, .2, 'triangle')); },
+    die() { if (!c) return; tone(300, c.currentTime, 1.1, .6, 'sawtooth', 30); hiss(c.currentTime, .7, .6, 400, .5); },
+  };
+})();

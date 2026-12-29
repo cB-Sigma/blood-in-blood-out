@@ -1,45 +1,33 @@
 # Blood In Blood Out
 
-A tactics game you play in the browser. The prison is a heart, the crew are blood cells, and the
-rules are written in [Blood](https://github.com/anomalyco/blood).
+A fast arcade game for the browser. You are bleeding out, always. Dash through enemies to kill them
+and put blood back in. Stop killing and you die.
 
-![Title screen](shots/1-title.png)
+![Playing on desktop](shots/desktop-play.png)
 
-You are Plasma, the pale cousin nobody trusts. **Blood in:** nobody is sworn without a kill.
-**Blood out:** nobody sworn leaves alive. Five chapters, one crew, and rivals whose next move you
-can always see.
+- **Mouse:** move the pointer to steer, click to dash.
+- **Keyboard:** WASD or arrows to move, Space to dash.
+- **Touch:** drag to move, tap to dash.
 
-![Chapter four](shots/3-game.png)
-
-## Break the oath
-
-The second screen hands the oath to Blood's own model checker, running in your browser. Open a
-loophole such as parole or a faked death, and it finds the shortest story in which the oath breaks.
-Close all four loopholes with three answers and it proves nobody gets out.
-
-![The oath checker](shots/4-oath.png)
+A dash that hits comes straight back, so good runs never stop moving. Every five kills in a row raise
+the multiplier. Every fourth wave brings a boss, and your crew drops in to help: Clot shields you,
+Rhesus circles you swinging, Cap speeds you up, Old Marrow fills you and clears the room.
 
 ## Play
 
-Open `index.html`. It is one file with the engine inside, so it needs no server.
+Open `index.html`. It is one file and needs no server.
 
 ## Build
 
-You need Blood 0.0.26, Clang with `wasm-ld`, and Node.
+The whole simulation is written in [Blood](https://github.com/anomalyco/blood) and compiled to
+WebAssembly. JavaScript draws it and makes the sound. You need Blood 0.0.26, Clang with `wasm-ld`,
+and Node.
 
 ```sh
-blood test                 # rules, oath and forecast tests
-node scripts/build.mjs     # compiles the engine and writes index.html
-node scripts/bot.mjs build/game.wasm 4 10   # plays chapter 5 for ten seconds, prints win rates
+blood test
+node scripts/build.mjs
+node scripts/pace.mjs build/game.wasm   # bots of different skill, and how long they survive
 ```
 
-| Path | What it holds |
-| --- | --- |
-| `game/game.blood` | The rules: moves, hits, transfusions, loyalty, rivals |
-| `game/chapters.blood` | The five chapters |
-| `game/oath.blood` | The oath as a finite model, checked with Blood's `verify` package |
-| `game/api.blood` | The functions the page calls |
-| `web/` | Drawing, story and input, in plain JavaScript |
-
-A fan tribute to the 1993 film, with an original story and cast. Not affiliated with its makers, or
-with the makers of Blood.
+The earlier turn-based version is on `main`. A fan tribute to the 1993 film, not affiliated with its
+makers or with the makers of Blood.

@@ -1,211 +1,115 @@
-const app = document.getElementById('app'), $ = s => app.querySelector(s);
-const bytes = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
-WebAssembly.instantiate(bytes, {}).then(({ instance }) => boot(wrap(instance)))
-  .catch(e => { console.error(e); app.innerHTML = '<div class="scene"><h2>The heart did not start</h2><p>This game needs a browser with WebAssembly. Update your browser, then reload.</p></div>'; });
+const cv = document.getElementById('c'), g = cv.getContext('2d'), over = document.getElementById('over'), W = 1800, H = 1200, TAU = 6.2832;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+WebAssembly.instantiate(Uint8Array.from(atob(WASM), c => c.charCodeAt(0)), {}).then(({ instance }) => begin(core(instance)))
+  .catch(e => { console.error(e); over.innerHTML = '<h1>Flatlined</h1><p>This game needs a browser with WebAssembly. Update your browser, then reload.</p>'; });
 
-function boot(blood) {
-  const fresh = () => ({ chapter: 0, perks: 0, dead: 0, blooded: 0 });
-  let save = fresh(), h = 0n, v, sel = -1, busy = false, sound = false, ctx, timer;
-  const store = { get() { try { return JSON.parse(localStorage.getItem('bibo')); } catch { return null; } }, set(s) { try { localStorage.setItem('bibo', JSON.stringify(s)); } catch { } } };
-  const kept = store.get(); if (kept && kept.chapter < 5) save = { ...save, ...kept };
-  const name = who => CAST[who][0], short = s => s.split('.').pop(), S = n => n === 1 ? '' : 's';
-  const wait = ms => new Promise(r => setTimeout(r, matchMedia('(prefers-reduced-motion:reduce)').matches ? 60 : ms));
-  const type = t => ((t & 1 ? 'A' : '') + (t & 2 ? 'B' : '') || 'O') + (t & 4 ? '+' : '−');
+// Characters are drawn once into bitmaps.
+const pic = {}; for (const [k, who] of Object.entries({ me: 0, Aspirin: 10, Tick: 12, Heparin: 9, Citrate: 14, Dabi: 19, Skeeter: 13, Warfarin: 8, Hirudo: 11, crew0: 3, crew1: 2, crew2: 4, crew3: 1 })) {
+  const i = new Image(); i.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -66 120 126" width="360" height="378">${ART[who]()}</svg>`); pic[k] = i; }
+const FOES = { Aspirin: ['#dfeeee', 92], Tick: ['#9b8250', 68], Heparin: ['#5cc0c4', 98], Citrate: ['#a9cf6b', 96], Dabi: ['#8fc1e8', 90], Skeeter: ['#8da3ab', 74], Warfarin: ['#cfe6e2', 205], Hirudo: ['#7c9156', 215] };
+const FLOOR = [['#4a0d1a', '#3d0914'], ['#1f2c57', '#19244a'], ['#3f1c52', '#341644'], ['#15424a', '#10363d']];
+const CREW = ['Clot has your back', 'Rhesus is with you', 'Cap: go go go', 'Old Marrow gives you everything'];
 
-  // Sound: two soft thumps, faster as the heat climbs.
-  function thump(f, at, len = .16, g = .5) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.setValueAtTime(f, at); o.frequency.exponentialRampToValueAtTime(f / 2, at + len); a.gain.setValueAtTime(g, at); a.gain.exponentialRampToValueAtTime(.001, at + len); o.connect(a).connect(ctx.destination); o.start(at); o.stop(at + len); }
-  function pulse() { clearTimeout(timer); if (!sound) return; const t = ctx.currentTime + .02; thump(72, t); thump(58, t + .22, .2, .35); timer = setTimeout(pulse, 1500 - (v ? Math.min(v.heat, 10) * 85 : 0)); }
-  function toggleSound(b) { sound = !sound; if (sound) { ctx ??= new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } pulse(); b.textContent = sound ? 'Sound on' : 'Sound off'; }
-  const hitSound = f => { if (sound) thump(f, ctx.currentTime, .12, .6); };
+function begin(blood) {
+  let s, mode = 'title', best = 0, w, h, dpr, scale, cam = { x: 900, y: 600 }, shake = 0, freeze = 0, acc = 0, last = 0, slow = 1, bits = [], words = [], rings = [], ghosts = [], flash = 0, punch = 0, deadAt = 0, shown = 0, lastDash = -9;
+  try { best = +localStorage.getItem('bibo-best') || 0; } catch { }
+  const floor = document.createElement('canvas'); floor.width = W / 2; floor.height = H / 2; const fl = floor.getContext('2d'); fl.scale(.5, .5);
+  const key = {}, ptr = { x: 0, y: 0, seen: false }, stick = { id: null }; let want = 0, keysAt = -1e9;
+  const size = () => { dpr = Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight; cv.width = w * dpr; cv.height = h * dpr; scale = Math.sqrt(w * h / (1020 * 660)); }; addEventListener('resize', size); size();
 
-  const HEART = 'M500 158C420 10 40 10 36 310 32 700 250 830 500 936 750 830 968 700 964 310 960 10 580 10 500 158Z';
-  const heartArt = () => `<defs><clipPath id="hc"><path d="${HEART}"/></clipPath><linearGradient id="gb" x2="1" y2="1"><stop stop-color="#3d5a9c"/><stop offset="1" stop-color="#2a2f66"/></linearGradient><linearGradient id="gr" x2=".6" y2="1"><stop stop-color="#d92f47"/><stop offset="1" stop-color="#90122a"/></linearGradient></defs>
-    <g fill="none" stroke-linecap="round"><path d="M250 120C240 40 200 20 130-30" stroke="#26396d" stroke-width="86"/><path d="M250 120C240 40 200 20 130-30" stroke="#3d5a9c" stroke-width="66"/><path d="M640 130C650 40 700 0 800-40" stroke="#6f0c1f" stroke-width="104"/><path d="M640 130C650 40 700 0 800-40" stroke="#c4263d" stroke-width="82"/><path d="M470 150C470 60 430 20 440-40" stroke="#6f0c1f" stroke-width="66"/><path d="M470 150C470 60 430 20 440-40" stroke="#c4263d" stroke-width="48"/></g>`;
-  const fills = ['M0 0H500V450H0Z', 'M0 450H500V960H0Z', 'M500 450H1000V960H500Z', 'M500 0H1000V450H500Z'];
-  const walls = `<g clip-path="url(#hc)"><path d="M500 60V940M0 450H1000" stroke="#22060a" stroke-width="26"/><path d="M500 60V940M0 450H1000" stroke="#7d1c2b" stroke-width="14"/></g>
-    ${[[250, 450, 90], [500, 640, 0], [750, 450, -90], [500, 300, 180]].map(([x, y, r]) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="-17" y="-46" width="34" height="92" rx="8" fill="#22060a"/><path d="M-11-24L15 0-11 24Z" fill="#ffcf5c"/></g>`).join('')}
-    <path d="${HEART}" fill="none" stroke="#22060a" stroke-width="22"/><path d="${HEART}" fill="none" stroke="#e8505f" stroke-width="8"/><path d="M66 300C70 230 88 180 122 144" fill="none" stroke="#ffb7b7" stroke-width="10" stroke-linecap="round" opacity=".5"/>`;
-  const barsArt = `<g clip-path="url(#hc)" stroke="#22060a" stroke-width="7" opacity=".28">${Array.from({ length: 19 }, (_, i) => `<path d="M${30 + i * 52} 0V960"/>`).join('')}</g>`;
-  const put = (who, x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})"><ellipse cy="46" rx="36" ry="8" fill="#22060a" opacity=".4"/>${ART[who]()}</g>`;
+  function fresh(play) { blood.start(Math.random() * 1e9); s = blood.step({ mx: 0, my: 0, ax: 0, ay: 0, dash: false }); fl.clearRect(0, 0, W, H); bits = []; words = []; rings = []; ghosts = []; cam = { x: s.x, y: s.y }; slow = 1; shown = 0; want = 0; mode = play ? 'play' : 'title'; if (play) { over.hidden = true; Sound.wake(); Sound.play(true); } }
+  function title() { fresh(false); over.hidden = false; over.innerHTML = `<h1>Blood In<br>Blood Out</h1><p>You are bleeding out. Every kill puts blood back in.</p><span class="go">Click, tap or press Space</span><p>${matchMedia('(pointer:coarse)').matches ? 'Drag to move. Tap to dash.' : 'Move with the mouse or WASD. Click or Space to dash.'}</p>`; }
+  function press() { if (mode === 'title') fresh(true); else if (mode === 'dead') { if (performance.now() - deadAt > 450) fresh(true); } else if (mode === 'pause') { mode = 'play'; over.hidden = true; Sound.play(true); } else want = performance.now(); }
+  function pause() { if (mode !== 'play') return; mode = 'pause'; Sound.play(false); over.hidden = false; over.innerHTML = '<h1>Paused</h1><span class="go">Click to go on</span>'; }
 
-  function show(html) { app.innerHTML = html; app.firstElementChild?.scrollIntoView(); document.scrollingElement.scrollTop = 0; }
-  const on = map => { for (const [q, f] of Object.entries(map)) app.querySelectorAll(q).forEach(b => b.onclick = () => f(b)); };
+  addEventListener('keydown', e => { if (e.target.id === 'mute' && (e.key === ' ' || e.key === 'Enter')) return; const k = e.key.toLowerCase(); if (/^arrow| /.test(k)) e.preventDefault(); if (e.repeat) return; key[k] = 1; if (/^(arrow.*|[wasd])$/.test(k)) keysAt = performance.now(); if (k === 'escape' || k === 'p') return mode === 'pause' ? press() : pause(); if (k === 'm') return mute.click(); if (k === ' ' || k === 'enter' || k === 'shift' || k === 'j') press(); });
+  addEventListener('keyup', e => { key[e.key.toLowerCase()] = 0; }); addEventListener('blur', () => { for (const k in key) key[k] = 0; pause(); }); document.addEventListener('visibilitychange', () => document.hidden && pause());
+  cv.addEventListener('pointerdown', e => { e.preventDefault(); ptr.x = e.clientX; ptr.y = e.clientY; if (e.pointerType === 'mouse') { ptr.seen = true; return press(); }
+    if (mode !== 'play') return press(); if (stick.id === null) Object.assign(stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, at: performance.now(), far: 0 }); else want = performance.now(); });
+  cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { ptr.x = e.clientX; ptr.y = e.clientY; ptr.seen = true; } else if (e.pointerId === stick.id) { stick.dx = e.clientX - stick.x; stick.dy = e.clientY - stick.y; const l = Math.hypot(stick.dx, stick.dy); stick.far = Math.max(stick.far, l); if (l > 60) { stick.x = e.clientX - stick.dx / l * 60; stick.y = e.clientY - stick.dy / l * 60; } } });
+  const lift = e => { if (e.pointerId !== stick.id) return; if (e.type === 'pointerup' && performance.now() - stick.at < 220 && stick.far < 14) want = performance.now(); stick.id = null; }; cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift); cv.addEventListener('contextmenu', e => e.preventDefault());
+  const mute = document.getElementById('mute'); mute.onclick = () => { mute.textContent = Sound.mute() ? 'Sound on' : 'Sound off'; mute.blur(); };
 
-  function title() {
-    v = null; const resume = save.chapter > 0;
-    show(`<section class="title"><div><h1>Blood In Blood Out</h1><p>The prison is a heart. You are Plasma, the pale cousin nobody trusts. Kill to get in. After that, nobody in your crew may leave alive, and that includes you.</p>
-      <div class="row"><button class="go" id="play">${resume ? `Continue: ${CHAPTERS[save.chapter].name}` : 'Go inside'}</button>${resume ? '<button id="anew">Start over</button>' : ''}<button id="oath">Break the oath</button></div>
-      <div class="row"><button class="quiet" id="how">How to play</button><button class="quiet" id="snd">${sound ? 'Sound on' : 'Sound off'}</button></div>
-      <p class="sub" style="font-size:15px">Rules and oath checker written in Blood. A fan tribute to the 1993 film, with an original story and cast.</p></div>
-      <svg viewBox="0 -50 1000 1010" role="img" aria-label="A heart divided into four prison chambers, with the cast inside">${heartArt()}<g class="heart"><g clip-path="url(#hc)">${fills.map((d, i) => `<path d="${d}" fill="url(#${i < 2 ? 'gb' : 'gr'})"/>`).join('')}</g>${put(8, 210, 250, 1.5)}${put(9, 370, 300, 1.15)}${put(11, 250, 580, 1.25)}${put(7, 760, 250, 1.6)}${put(2, 620, 690, 1.3)}${put(3, 790, 590, 1.35)}${barsArt}${walls}${put(0, 500, 480, 2.7)}</g></svg></section>`);
-    on({ '#play': () => scene(CHAPTERS[save.chapter].before, begin, CHAPTERS[save.chapter].name), '#anew': () => { save = fresh(); store.set(save); title(); }, '#oath': oath, '#how': rules, '#snd': toggleSound });
+  function input() {
+    if (mode === 'title') return bot(s, .25);
+    let mx = (key.d || key.arrowright ? 1 : 0) - (key.a || key.arrowleft ? 1 : 0), my = (key.s || key.arrowdown ? 1 : 0) - (key.w || key.arrowup ? 1 : 0), ax = mx, ay = my; const px = (ptr.x - w / 2) / scale + cam.x - s.x, py = (ptr.y - h / 2) / scale + cam.y - s.y;
+    if (stick.id !== null) { mx = stick.dx / 45; my = stick.dy / 45; if (Math.hypot(mx, my) < .2) mx = my = 0; ax = mx; ay = my; }
+    else if (ptr.seen) { ax = px; ay = py; if (!mx && !my && performance.now() - keysAt > 1500) { const l = Math.hypot(px, py); if (l > 26) { const k = Math.min(1, l / 130); mx = px / l * k; my = py / l * k; } } }
+    const dash = want && performance.now() - want < 170; return { mx, my, ax, ay, dash };
   }
 
-  function scene(lines, then, heading, label = 'Continue') {
-    show(`<section class="scene"><h2>${heading}</h2><div class="lines">${lines.map(([w, t]) => w === null ? `<p class="line nar">${t}</p>` : `<div class="line">${portrait(w, 84)}<p><b>${name(w)}</b>${t}</p></div>`).join('')}</div><div class="row"><button class="go" id="next">${label}</button></div></section>`);
-    on({ '#next': then }); $('#next').focus({ preventScroll: true });
+  function splat(x, y, c, n, big) {
+    fl.globalAlpha = .72; fl.fillStyle = c; for (let i = 0; i < n; i++) { const a = Math.random() * TAU, d = Math.random() ** 2 * 100 * big, r = (3 + Math.random() * 15) * big * (1 - d / (140 * big)); fl.beginPath(); fl.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, r, 0, TAU); fl.fill(); } fl.globalAlpha = 1;
+    for (let i = 0; i < n && bits.length < 520; i++) { const a = Math.random() * TAU, v = 150 + Math.random() * 620 * big; bits.push({ x, y, vx: Math.cos(a) * v + s.vx * .18, vy: Math.sin(a) * v + s.vy * .18, r: 4 + Math.random() * 9 * big, t: .35 + Math.random() * .4, c }); }
   }
-
-  function begin() {
-    if (h) blood.free(h);
-    h = blood.start(save.chapter, save.perks, save.dead, save.blooded); v = blood.view(h); sel = v.units.find(u => u.who === 0).id; busy = false;
-    show(`<section class="game"><header class="bar"></header><div class="board"><svg viewBox="20 -8 960 960">${heartArt()}<g class="heart"><g clip-path="url(#hc)">${fills.map((d, i) => `<g class="room" data-r="${i}"><path class="fill" d="${d}" fill="url(#${i < 2 ? 'gb' : 'gr'})"/></g>`).join('')}</g>${walls}<g id="names"></g><g id="lines"></g><g id="units"></g><g id="fx" pointer-events="none"></g></g></svg></div><aside class="panel"></aside></section>`);
-    app.querySelectorAll('.room').forEach(r => r.onclick = () => { const c = v.legal.find(c => c[0] === 'Op.Move' && c[1] === sel && c[2] === +r.dataset.r); if (c) act(c); });
-    draw(); if (save.chapter === 0) rules();
-  }
-
-  const alive = u => u.fate === 'Fate.In', mine = u => u.side === 'Side.Vena';
-  function spot(w, u) {
-    const row = w.units.filter(x => alive(x) && x.room === u.room && mine(x) === mine(u)), i = row.indexOf(u), n = row.length;
-    const left = u.room < 2, low = u.room === 1 || u.room === 2, y = (low ? [575, 688] : [205, 350])[mine(u) ? 1 : 0];
-    const cx = low ? (left ? 322 : 678) : (left ? 270 : 730), gap = Math.min(116, (low && y > 600 ? 310 : 370) / n);
-    return [cx + (i - (n - 1) / 2) * gap, y];
-  }
-  const drops = (n, max, c, y) => Array.from({ length: max }, (_, i) => `<circle cx="${(i - (max - 1) / 2) * 11}" cy="${y}" r="4.6" fill="${i < n ? c : '#22060a'}" stroke="#22060a" stroke-width="2"/>`).join('');
-  function paint(w) {
-    const box = $('#units'), danger = {}; if (w === v) for (const [k, , b, n] of w.forecast) if (k === 'Kind.Hit') danger[b] = (danger[b] || 0) + n;
-    for (const u of w.units) {
-      let g = box.querySelector(`[data-u="${u.id}"]`);
-      if (!g) {
-        if (!alive(u)) continue;
-        g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.dataset.u = u.id; g.setAttribute('class', 'u'); g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button');
-        g.innerHTML = `<ellipse class="ring" cy="46" rx="44" ry="12"/><g class="body">${ART[u.who]()}</g><g class="tags"></g>`;
-        g.onclick = () => tap(u.id); g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tap(u.id); } }; box.append(g);
-      }
-      if (!alive(u)) { g.classList.add('gone'); g.style.pointerEvents = 'none'; g.removeAttribute('tabindex'); continue; }
-      const [x, y] = spot(w, u); g.style.transform = `translate(${x}px,${y}px)`;
-      const target = !busy && w.legal.some(c => (c[0] === 'Op.Hit') && c[1] === sel && c[2] === u.id);
-      g.setAttribute('aria-label', `${name(u.who)}, ${u.pints} of ${u.max} pints, ${ROOMS[u.room]}`);
-      const ring = g.querySelector('.ring'); ring.setAttribute('fill', u.id === sel ? '#ffcf5c' : '#22060a88'); ring.setAttribute('stroke', target ? '#ff5a4d' : 'none'); ring.setAttribute('stroke-width', '6');
-      g.querySelector('.body').style.opacity = mine(u) && u.acted && u.moved ? .72 : 1;
-      g.querySelector('.tags').innerHTML = (u.side === 'Side.White' ? '' : drops(u.pints, u.max, '#ff5a6b', 62)) + (mine(u) ? drops(u.loyalty, 3, '#ffcf5c', 76) : '') +
-        (u.guarding ? '<path d="M28-44h28v16q0 14-14 20-14-6-14-20Z" fill="#cfe0ff" stroke="#22060a" stroke-width="4"/>' : '') + (u.armed ? '<path d="M-52 4l12-34 8 30-8 12Z" fill="#eef3f7" stroke="#22060a" stroke-width="4"/>' : '') +
-        (u.rank === 'Rank.Prospect' ? '<text y="-54" text-anchor="middle" font-size="21" font-weight="700" fill="#f8ead8" stroke="#22060a" stroke-width="5" paint-order="stroke">not sworn</text>' : '') +
-        (u.talking ? '<g transform="translate(0 -66)"><rect x="-62" y="-20" width="124" height="32" rx="9" fill="#ffcf5c" stroke="#22060a" stroke-width="4"/><text y="3" text-anchor="middle" font-size="22" font-weight="700" fill="#22060a">talking</text></g>' : '') +
-        (danger[u.id] ? `<text x="42" y="24" text-anchor="middle" font-size="31" font-weight="700" fill="#fff" stroke="#b00d25" stroke-width="9" paint-order="stroke">−${danger[u.id]}</text>` : '');
+  const word = (x, y, t, c = '#fff', z = 34) => { if (words.length < 24) words.push({ x, y, t, c, z, a: 1 }); };
+  function events() {
+    let kills = 0; const live = mode !== 'title', bump = n => { shake = Math.min(26, shake + n); };
+    for (const e of s.events) switch (e.kind) {
+      case 1: { const f = FOES[KINDS[e.n]]; splat(e.x, e.y, '#d3203a', 20, 1.35); splat(e.x, e.y, '#ff4058', 7, .7); splat(e.x, e.y, f[0], 5, .7); rings.push({ x: e.x, y: e.y, r: 20, to: 105, a: 1, c: '#fff' }); kills++; break; }
+      case 2: rings.push({ x: e.x, y: e.y, r: 30, to: e.n, a: 1, c: '#ffcf5c', fat: 1 }); splat(e.x, e.y, '#ffcf5c', 16, 1.5); bump(12); if (live) Sound.blast(); break;
+      case 3: flash = 1; bump(18); if (live) { Sound.hurt(); freeze = 70; } splat(e.x, e.y, '#ffcf5c', 14, 1.1); break;
+      case 4: lastDash = s.time; if (live) Sound.dash(); want = 0; break;
+      case 5: word(e.x, e.y - 50, CREW[e.n], '#ffcf5c', 44); rings.push({ x: e.x, y: e.y, r: 20, to: 240, a: 1, c: '#ffcf5c' }); if (live) Sound.gift(); break;
+      case 6: if (live) word(cam.x, cam.y - 150, e.n % 8 === 4 ? 'Warfarin' : e.n % 8 === 0 ? 'Hirudo' : `Wave ${e.n}`, '#f8ead8', e.n % 4 ? 70 : 120); break;
+      case 7: splat(e.x, e.y, FOES[KINDS[e.n]][0], 60, 2.6); splat(e.x, e.y, '#d3203a', 50, 2.4); bump(26); freeze = 160; slow = .25; if (live) Sound.blast(); word(e.x, e.y, 'Blood out', '#ffcf5c', 110); break;
+      case 9: splat(e.x, e.y, '#d3203a', 14, 1.1); bump(8); freeze = Math.max(freeze, 45); if (live) Sound.kill(s.combo); break;
+      case 10: rings.push({ x: e.x, y: e.y, r: 40, to: 170, a: 1, c: '#ff8b8b', fat: 1 }); word(e.x, e.y - 60, 'Blocked'); bump(8); break;
+      case 8: splat(e.x, e.y, '#ffcf5c', 60, 2); bump(26); if (live) die(); break;
     }
-    $('#names').innerHTML = ROOMS.map((r, i) => { const [x, y] = [[270, 122], [275, 518], [725, 518], [730, 122]][i]; return `<text x="${x}" y="${y}" text-anchor="middle" font-family="Pirata One,serif" font-size="38" fill="${w.held[i] ? '#ffcf5c' : '#f8ead8'}">${r}${w.held[i] ? ' (held)' : ''}</text>`; }).join('');
+    if (kills) { bump(3 + kills * 2); punch = 1; freeze = Math.max(freeze, live ? Math.min(28 + kills * 14, 90) : 0); if (live) Sound.kill(s.combo); if (kills > 2) word(s.x, s.y - 70, `${kills} at once`, '#ffcf5c', 48); }
+    const m = 1 + Math.min(Math.floor(s.combo / 5), 9); if (m > shown && live) { word(s.x, s.y - 100, `${m}× blood`, '#ffcf5c', 60 + m * 6); } shown = m; if (live) Sound.mood(m, s.wave);
   }
-  function tap(id) {
-    if (busy) return; const u = v.units[id];
-    const hit = v.legal.find(c => c[0] === 'Op.Hit' && c[1] === sel && c[2] === id);
-    if (hit && !mine(u)) return act(hit); sel = id; draw();
-  }
-  function say(u, text) { const [x, y] = spot(v, u), t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.setAttribute('x', x); t.setAttribute('y', y - 40); t.setAttribute('class', 'float'); t.textContent = text; $('#fx').append(t); setTimeout(() => t.remove(), 1000); }
-  const pose = (id, c) => { const g = $(`[data-u="${id}"]`); g?.classList.add(c); setTimeout(() => g?.classList.remove(c), 340); };
-
-  // Replays the engine's log on a copy of the last view, then shows the real one.
-  async function replay(log, slow) {
-    const w = v;
-    for (const [kind, a, b, n] of log) {
-      const k = short(kind), A = w.units[a], B = w.units[b]; let pause = slow;
-      if (k === 'Moved') A.room = b;
-      else if (k === 'Hit') { pose(a, 'lunge'); pose(b, 'hurt'); B.pints = Math.max(0, B.pints - n); say(B, n ? `−${n}` : 'blocked'); hitSound(150); }
-      else if (k === 'Killed') { B.fate = 'Fate.Dead'; hitSound(60); }
-      else if (k === 'BloodedIn') say(A, 'Blood in');
-      else if (k === 'Drained' || k === 'Deal') { pose(a, 'lunge'); B.loyalty = Math.max(0, B.loyalty - 1); say(B, '−1 loyalty'); }
-      else if (k === 'Festered') { A.loyalty = Math.max(0, A.loyalty - 1); say(A, '−1 loyalty'); }
-      else if (k === 'Gave') { pose(a, 'lunge'); say(B, `+${n} loyalty`); }
-      else if (k === 'Talking') { A.talking = true; say(A, 'He wants out'); }
-      else if (k === 'Walked' || k === 'Quit') { say(A, 'Walks'); A.fate = 'Fate.Walked'; }
-      else if (k === 'Lockdown') say(w.units[0], 'Lockdown');
-      else if (k === 'Hustled') say(A, '+1 iron');
-      else pause = 0;
-      const legal = w.legal; w.legal = []; const fc = w.forecast; w.forecast = []; paint(w); w.legal = legal; w.forecast = fc;
-      if (pause) await wait(pause);
-    }
-  }
-  async function act([op, a, b]) {
-    if (busy || !blood.play(h, short(op), a, b)) return; busy = true;
-    const next = blood.view(h); await replay(next.log, 170); v = next; busy = false; after();
-  }
-  async function endBeat() {
-    if (busy) return; busy = true; app.querySelectorAll('.panel button').forEach(b => b.disabled = true);
-    blood.endBeat(h); const next = blood.view(h); await replay(next.log, 480); v = next; busy = false; after();
-  }
-  function after() {
-    if (!v.units[sel] || !alive(v.units[sel])) sel = (v.units.find(u => mine(u) && alive(u)) || v.units[0]).id;
-    draw(); if (v.outcome !== 'Outcome.Playing') { busy = true; wait(900).then(finish); }
+  function die() {
+    mode = 'dead'; deadAt = performance.now(); Sound.play(false); Sound.die(); const rec = s.score > best; if (rec) { best = s.score; try { localStorage.setItem('bibo-best', best); } catch { } }
+    setTimeout(() => { if (mode !== 'dead') return; over.hidden = false; over.innerHTML = `<h1>Blood out</h1><div id="big">${s.score.toLocaleString()}</div><p>${rec ? 'New best. ' : `Best ${best.toLocaleString()}. `}${s.kills} kills, wave ${s.wave}, ${Math.round(s.time)} seconds.</p><span class="go">Go again</span>`; }, 380);
   }
 
-  const buttonText = ([op, a, b]) => {
-    const u = v.units[a], t = v.units[b];
-    switch (short(op)) {
-      case 'Hit': return mine(t) ? [`Silence ${name(t.who)}`, `${u.dmg} damage. Anyone who sees it loses 1 loyalty.`, 1] : [`Hit ${name(t.who)}`, u.dmg >= t.pints ? 'This kills him.' : `${u.dmg} damage, leaves him ${t.pints - u.dmg} pint${S(t.pints - u.dmg)}.`, 1];
-      case 'Move': return [`Move to ${ROOMS[b]}`, (b === (u.room + 1) % 4) ? 'With the flow, free.' : u.who === 4 || v.perks & 4 ? 'Against the flow, free.' : 'Against the flow, 1 iron.'];
-      case 'Give': return [`Give blood to ${name(t.who)}`, `Costs him 1 pint. ${name(t.who)} gets 1 pint and ${u.who === 1 ? 2 : 1} loyalty.`];
-      case 'Guard': return ['Stand guard', `Takes every hit in this chamber, ${u.who === 3 ? 2 : 1} less damage each.`];
-      case 'Hustle': return ['Hustle', 'Earn 1 iron.']; case 'Arm': return ['Buy a blade', '2 iron. Next hit does 2 more. Not an action.'];
-      default: return ['Bribe a guard', '2 iron. Heat drops by 4.'];
-    }
-  };
-  function forecastLines() {
-    const N = i => name(v.units[i].who), out = [], loyal = {};
-    for (const [k, a, b, n] of v.forecast) switch (short(k)) {
-      case 'Hit': out.push([`${N(a)} hits ${N(b)} for ${n}.`, 1]); break; case 'Killed': out.push([`${N(b)} dies.`, 1]); break;
-      case 'Drained': out.push([`${N(a)} drains ${N(b)}: 1 loyalty and 1 iron.`, 1]); loyal[b] = 1 + (loyal[b] || 0); break;
-      case 'Deal': out.push([`${N(a)} offers ${N(b)} a deal: 1 loyalty.`, 1]); loyal[b] = 1 + (loyal[b] || 0); break; case 'Moved': out.push([`${N(a)} moves to ${ROOMS[b]}.`]);
-    }
-    for (const u of v.units) if (mine(u) && alive(u)) {
-      if (u.talking) out.push([`${name(u.who)} walks out alive. The oath breaks.`, 1]);
-      else if (u.who === 5) out.push(['Sepsis festers: 1 loyalty.', 1]);
-    }
-    if (v.heat >= 10) out.push(['Lockdown: everyone loses 1 loyalty.', 1]);
-    return out.length ? out : [['Nothing. Enjoy it.']];
+  function frame(now) {
+    requestAnimationFrame(frame); const real = Math.min(.05, (now - last) / 1000 || 0); last = now; if (mode === 'pause') return;
+    slow += (1 - slow) * Math.min(1, real * 3);
+    if (freeze > 0) freeze -= real * 1000; else if (mode !== 'dead') { acc += real * slow; let n = 0; while (acc >= 1 / 60 && n++ < 4 && freeze <= 0) { acc -= 1 / 60; s = blood.step(input()); events(); if (s.dash > 0) ghosts.push({ x: s.x, y: s.y, a: .7, r: Math.atan2(s.vy, s.vx) }); if (s.dead) { if (mode === 'title') fresh(false); break; } } if (n > 4) acc = 0; }
+    const k = 1 - Math.exp(-real * 9); cam.x += (s.x + s.vx * .07 - cam.x) * k; cam.y += (s.y + s.vy * .07 - cam.y) * k;
+    const hw = w / 2 / scale - 70, hh = h / 2 / scale - 70; cam.x = hw * 2 > W ? W / 2 : Math.max(hw, Math.min(W - hw, cam.x)); cam.y = hh * 2 > H ? H / 2 : Math.max(hh, Math.min(H - hh, cam.y));
+    shake *= Math.exp(-real * 9); flash = Math.max(0, flash - real * 3); punch = Math.max(0, punch - real * 6); draw(now, real);
   }
-  function draw() {
-    const u = v.units[sel], ch = CHAPTERS[v.chapter]; paint(v);
-    $('.bar').innerHTML = `<strong>${ch.name}</strong><span class="goal">${ch.goal}</span><span class="stat">Beat ${v.beat} of ${v.limit}</span><span class="stat">Iron ${v.iron}</span><span class="stat">Heat <span class="heat ${v.heat > 7 ? 'hot' : ''}"><i style="width:${Math.min(100, v.heat * 10)}%"></i></span>${v.heat}/10</span>`;
-    const order = ['Hit', 'Give', 'Guard', 'Arm', 'Hustle', 'Bribe', 'Move'], acts = v.legal.filter(c => c[1] === sel).sort((a, b) => order.indexOf(short(a[0])) - order.indexOf(short(b[0])));
-    app.querySelectorAll('.room').forEach(r => r.classList.toggle('can', acts.some(c => c[0] === 'Op.Move' && c[2] === +r.dataset.r)));
-    const state = !mine(u) ? `${u.side === 'Side.White' ? 'White Cell' : u.side === 'Side.Leech' ? 'Leech' : `Thinner, hits for ${u.dmg}`}` : `Type ${type(u.type)}, hits for ${u.dmg}, ${u.rank === 'Rank.Prospect' ? 'not sworn yet' : 'sworn'}`;
-    $('.panel').innerHTML = `<div class="card">${portrait(u.who, 88)}<div><b>${name(u.who)}</b><p class="sub">${state}</p><p>${CAST[u.who][1]}</p></div></div>
-      <div class="acts">${acts.map((c, i) => { const [t, d, k] = buttonText(c); return `<button data-i="${i}" class="${k ? 'kill' : ''}">${t}<small>${d}</small></button>`; }).join('') || `<p class="sub">${mine(u) ? 'He is done for this beat. Pick someone else or end the beat.' : 'Not one of yours. Pick a member of La Vena to act.'}</p>`}</div>
-      <div><h3>If you end the beat now</h3><ul class="next">${forecastLines().map(([t, bad]) => `<li class="${bad ? 'bad' : ''}">${t}</li>`).join('')}</ul></div>
-      <div class="row"><button class="quiet" id="how">How to play</button><button class="quiet" id="snd">${sound ? 'Sound on' : 'Sound off'}</button><button class="quiet" id="redo">Restart chapter</button><button class="quiet" id="quit">Leave</button></div>
-      <div class="foot"><button id="undo" ${v.undo ? '' : 'disabled'}>Undo</button><button class="go" id="end">End beat</button></div>`;
-    on({ '.acts button': b => act(acts[+b.dataset.i]), '#undo': () => { if (!busy && blood.undo(h)) { v = blood.view(h); app.querySelectorAll('.u.gone').forEach(g => g.remove()); after(); } }, '#end': endBeat, '#how': rules, '#snd': toggleSound, '#redo': () => busy || begin(), '#quit': () => busy || title() });
-  }
+  function sprite(i, x, y, z, rot = 0, sx = 1, sy = 1, a = 1) { g.save(); g.globalAlpha = a; g.translate(x, y); g.rotate(rot); g.scale(sx, sy); g.drawImage(i, -z / 2, -z * .525, z, z * 1.05); g.restore(); }
+  const disc = (x, y, r, c, a = 1) => { g.globalAlpha = a; g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.globalAlpha = 1; };
+  const text = (t, x, y, z, c, f = "'Pirata One',serif", al = 'center') => { g.font = `${z}px ${f}`; g.textAlign = al; g.lineJoin = 'round'; g.lineWidth = z / 6; g.strokeStyle = '#26040a'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
+  const HEART = new Path2D('M0-150C-80-300-430-280-430 0-430 260-160 380 0 500 160 380 430 260 430 0 430-280 80-300 0-150Z');
 
-  function finish() {
-    const o = short(v.outcome), ch = CHAPTERS[v.chapter];
-    if (o !== 'Won') {
-      const [t, d] = LOSSES[o], who = v.units.find(u => mine(u) && !alive(u) && (o === 'OathBroken' ? u.fate === 'Fate.Walked' && u.rank === 'Rank.Blooded' : u.who < 2));
-      show(`<section class="scene"><div style="text-align:center">${portrait(who ? who.who : 0, 190)}</div><h2>${t}</h2><p style="font-size:19px">${who ? `${name(who.who)}, beat ${v.beat}. ` : ''}${d}</p><div class="row"><button class="go" id="again">Try the chapter again</button><button id="oath">See how oaths break</button><button class="quiet" id="home">Title</button></div></section>`);
-      return on({ '#again': begin, '#oath': oath, '#home': title });
+  function draw(now, dt) {
+    const t = now / 1000, c = FLOOR[s.wave ? Math.floor((s.wave - 1) / 4) % 4 : 0], q = calm ? 0 : shake, z = scale * (1 + (calm ? 0 : punch * .012)) * dpr;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#26040a'; g.fillRect(0, 0, cv.width, cv.height);
+    g.setTransform(z, 0, 0, z, cv.width / 2 - (cam.x + (Math.random() - .5) * q * 1.6) * z, cv.height / 2 - (cam.y + (Math.random() - .5) * q * 1.6) * z);
+    g.fillStyle = '#7d1c2b'; g.beginPath(); g.roundRect(-34, -34, W + 68, H + 68, 60); g.fill(); g.fillStyle = c[0]; g.beginPath(); g.roundRect(0, 0, W, H, 36); g.fill();
+    g.fillStyle = c[1]; for (let y = 0; y < 6; y++) for (let x = y % 2; x < 9; x += 2) { g.beginPath(); g.roundRect(x * 200 + 8, y * 200 + 8, 184, 184, 26); g.fill(); }
+    const beat = 1 + .025 * Math.max(0, Math.sin(t * 13)); g.save(); g.translate(900, 540); g.scale(beat, beat); g.lineWidth = 16; g.strokeStyle = '#ffffff22'; g.stroke(HEART); g.restore();
+    g.globalAlpha = .9; g.drawImage(floor, 0, 0, W, H); g.globalAlpha = 1;
+    for (const f of s.foes) if (f.arriving > 0) { const r = FOES[KINDS[f.kind]][1] / 2; disc(f.x, f.y, r, '#26040a', .35); g.strokeStyle = '#ff5a4d'; g.lineWidth = 5; g.beginPath(); g.arc(f.x, f.y, r + f.arriving * 70, 0, TAU); g.stroke(); }
+    for (const p of s.gifts) { const a = p.life < 2.5 && Math.sin(t * 22) > 0 ? .35 : 1; disc(p.x, p.y, 62 + Math.sin(t * 7) * 6, '#ffcf5c', .3 * a); sprite(pic['crew' + p.crew], p.x, p.y + Math.sin(t * 5) * 6, 92, 0, 1, 1, a); }
+    for (const f of s.foes) { if (f.arriving > 0) continue; const n = KINDS[f.kind], z = FOES[n][1], b = Math.sin(t * 11 + f.x * .05) * .06, up = f.mood === 1 && (n === 'Heparin' || n === 'Warfarin'), j = up ? (Math.random() - .5) * 9 : 0;
+      disc(f.x, f.y + z * .42, z * .34, '#26040a', .3); if (n === 'Dabi') disc(f.x, f.y, z * .62 + Math.sin(t * 9) * 4, '#ffcf5c', .28); if (up) disc(f.x, f.y, z * .66, '#ff2d2d', .5); sprite(pic[n], f.x + j, f.y, z, Math.sin(t * 9 + f.y) * .08, 1 + b, 1 - b);
+      if (f.kind > 5) { const m = 6 + Math.ceil(s.wave / 4) * 4, all = Math.max(f.hp, m); g.fillStyle = '#26040a'; g.fillRect(f.x - 80, f.y - z * .66, 160, 14); g.fillStyle = '#ff5a4d'; g.fillRect(f.x - 77, f.y - z * .66 + 3, 154 * f.hp / all, 8); } }
+    for (const o of s.shots) if (o.life < 0) disc(o.x, o.y, 60, '#fff', .8); else { disc(o.x, o.y, 17, '#26040a'); disc(o.x, o.y, 13, '#fff'); disc(o.x, o.y, 7, '#ff5a4d'); }
+    ghosts = ghosts.filter(o => (o.a -= dt * 3.2) > 0); for (const o of ghosts) disc(o.x, o.y, 34 * o.a + 6, '#ffcf5c', o.a * .7);
+    if (!s.dead) {
+      const hot = s.wait <= 0, spin = s.dash > 0; if (hot && mode === 'play') { g.strokeStyle = '#ffcf5c'; g.lineWidth = 5; g.globalAlpha = .8; g.beginPath(); g.arc(s.x, s.y, 56, 0, TAU); g.stroke(); g.globalAlpha = 1; }
+      disc(s.x, s.y + 38, 28, '#26040a', .35); const tilt = Math.max(-.35, Math.min(.35, s.vx / 1500)); sprite(pic.me, s.x, s.y, 92 * (.72 + s.blood / 360), spin ? Math.atan2(s.vy, s.vx) + Math.PI / 2 : tilt, spin ? .72 : 1, spin ? 1.45 : 1, s.safe > .15 && Math.sin(t * 40) > 0 && !spin ? .45 : 1);
+      for (let i = 0; i < s.shield; i++) { g.strokeStyle = '#ff8b8b'; g.lineWidth = 7; g.beginPath(); g.arc(s.x, s.y, 66 + i * 11, t * 2 + i, t * 2 + i + 4.4); g.stroke(); }
+      if (s.rhesus > 0 && s.orbit) sprite(pic.crew1, s.orbit[0], s.orbit[1], 92, t * 9);
     }
-    for (const u of v.units) if (mine(u)) { if (!alive(u)) save.dead |= 1 << u.who; else if (u.rank === 'Rank.Blooded') save.blooded |= 1 << u.who; }
-    if (v.chapter === 4) { save = fresh(); store.set(save); return scene(ch.after, ending, 'The wall', 'The end'); }
-    save.chapter = v.chapter + 1; store.set(save); scene(ch.after, mural, 'Blood kept');
-  }
-  function mural() {
-    const left = PERKS.filter(p => !(save.perks & p[0]));
-    show(`<section class="scene"><div class="line">${portrait(6, 84)}<p><b>Carmine</b>I am painting you all on the river wall. What should they see when they look at you?</p></div><h2>Choose what he paints</h2><div class="perks">${left.map(p => `<button data-p="${p[0]}"><b>${p[1]}</b>${p[2]}</button>`).join('')}</div></section>`);
-    on({ '[data-p]': b => { save.perks |= +b.dataset.p; store.set(save); scene(CHAPTERS[save.chapter].before, begin, CHAPTERS[save.chapter].name); } });
-  }
-  function ending() {
-    show(`<section class="scene"><h1>Blood in. Blood out.</h1><svg viewBox="0 0 720 260" style="background:#e2b98f;border-radius:12px" role="img" aria-label="Carmine's mural of the three cousins"><path d="M0 220Q180 196 360 220T720 214V260H0Z" fill="#4f7fae"/><circle cx="360" cy="110" r="96" fill="#d3203a"/>${put(7, 185, 145, 1.4)}${put(0, 360, 125, 1.7)}${put(6, 535, 145, 1.4)}</svg><p style="font-size:19px">You kept the oath through all five chapters. There is one more thing to try: prove that it cannot be broken.</p><div class="row"><button class="go" id="oath">Break the oath</button><button id="home">Title</button></div></section>`);
-    on({ '#oath': oath, '#home': title });
-  }
+    bits = bits.filter(b => (b.t -= dt) > 0); for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= .94; b.vy *= .94; disc(b.x, b.y, b.r * Math.min(1, b.t * 4), b.c); }
+    rings = rings.filter(r => (r.a -= dt * 3.4) > 0); for (const r of rings) { g.globalAlpha = r.a; g.strokeStyle = r.c; g.lineWidth = (r.fat ? 26 : 9) * r.a; g.beginPath(); g.arc(r.x, r.y, r.r + (r.to - r.r) * (1 - r.a ** 2), 0, TAU); g.stroke(); } g.globalAlpha = 1;
+    words = words.filter(o => (o.a -= dt * 1.1) > 0); for (const o of words) { o.y -= dt * 46; g.globalAlpha = Math.min(1, o.a * 2.5); text(o.t, o.x, o.y, o.z * (1 + Math.max(0, o.a - .85) * 4), o.c); } g.globalAlpha = 1;
 
-  let holes = 4, fixes = 0;
-  function oath() {
-    v = null; const r = blood.oath(holes, fixes), used = ANSWERS.filter(a => fixes & a[0]).length;
-    const tog = (list, mask, k) => list.map(([b, t, d]) => `<button data-k="${k}" data-b="${b}" aria-pressed="${!!(mask & b)}"><i></i><span><b>${t}</b>${d}</span></button>`).join('');
-    const won = r.holds && holes === 15;
-    const head = r.holds ? (won ? (used === 3 ? 'Every loophole closed, three answers' : 'It holds, but one answer is wasted') : 'The oath holds') : short(r.rule || '').includes('blood-in') || /blood-in/.test(r.rule) ? 'Blood in is broken' : 'Blood out is broken';
-    const steps = (r.steps || []).map(([w, a]) => `<div>${portrait(SOULS[w], 62)}${name(SOULS[w])} ${ACTS[short(a)]}</div>`).join('');
-    const y = scrollY; app.innerHTML = `<section class="oath"><div class="row" style="justify-content:space-between"><h2>Break the oath</h2><button id="home">Title</button></div>
-      <p style="max-width:70ch;font-size:18px">Three men, one prison. Open a loophole and Blood’s model checker walks every possible story to find the shortest one where a man is sworn without a kill, or a sworn man gets out alive. Challenge: open all four loopholes, then close them with only three answers.</p>
-      <div class="verdict" aria-live="polite"><h2>${head}</h2>${r.holds ? `<p>Checked every story there is: ${r.states.toLocaleString()} situations, ${r.edges.toLocaleString()} moves between them. Nobody gets in without blood, and nobody sworn gets out alive.</p>` : `<p class="sub">The shortest way it happens, in ${r.steps.length} moves:</p><div class="strip">${steps}</div>`}</div>
-      <div class="cols"><div class="tog"><h3>Loopholes</h3>${tog(LOOPHOLES, holes, 'h')}</div><div class="tog"><h3>La Vena’s answers</h3>${tog(ANSWERS, fixes, 'f')}</div></div></section>`; scrollTo(0, y);
-    on({ '#home': title, '.tog button': b => { const { k, b: bit } = b.dataset; if (k === 'h') holes ^= +bit; else fixes ^= +bit; oath(); $(`[data-k="${k}"][data-b="${bit}"]`).focus({ preventScroll: true }); } });
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); const low = s.blood < 32 && mode === 'play' ? .35 + .3 * Math.sin(t * 12) : 0, v = Math.max(low, flash * .7);
+    if (v > 0) { const r = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .3, w / 2, h / 2, Math.max(w, h) * .65); r.addColorStop(0, '#d3203a00'); r.addColorStop(1, '#ff1030'); g.globalAlpha = v; g.fillStyle = r; g.fillRect(0, 0, w, h); g.globalAlpha = 1; }
+    if (mode !== 'play' && !over.hidden) { g.globalAlpha = .5; g.fillStyle = '#26040a'; g.fillRect(0, 0, w, h); g.globalAlpha = 1; } if (mode === 'title') return;
+    const bw = Math.min(520, w - 32), x = (w - bw) / 2; g.fillStyle = '#26040a'; g.beginPath(); g.roundRect(x - 4, 12, bw + 8, 32, 16); g.fill(); const fill = Math.max(0, bw * s.blood / 100); if (fill > 2) { g.fillStyle = s.blood < 32 ? '#ff5a4d' : '#d3203a'; g.beginPath(); g.roundRect(x, 16, fill, 24, 12); g.fill(); g.fillStyle = '#ffffff44'; g.beginPath(); g.roundRect(x + 8, 19, Math.max(0, fill - 16), 6, 3); g.fill(); }
+    text('blood', w / 2, 34, 17, '#f8ead8', '700 17px Barlow,sans-serif'.slice(9)); text(s.score.toLocaleString(), 16, 84, 44, '#f8ead8', undefined, 'left'); if (s.combo > 1) { const m = 1 + Math.min(Math.floor(s.combo / 5), 9); text(`${m}×`, w - 16, 90, 44 + punch * 14, '#ffcf5c', 'Barlow,sans-serif', 'right'); text(`${s.combo} kills`, w - 16, 114, 18, '#f8ead8', 'Barlow,sans-serif', 'right'); g.fillStyle = '#ffcf5c'; g.fillRect(w - 16 - 90 * Math.max(0, s.comboLeft) / 2.4, 122, 90 * Math.max(0, s.comboLeft) / 2.4, 5); }
+    if (mode === 'play' && s.kills < 3 && s.time < 9) text('Dash through them', w / 2, h * .76, Math.min(46, w / 9), '#ffcf5c');
+    if (stick.id !== null) { disc(stick.x, stick.y, 54, '#fff', .12); disc(stick.x + Math.max(-60, Math.min(60, stick.dx)), stick.y + Math.max(-60, Math.min(60, stick.dy)), 24, '#ffcf5c', .6); }
   }
-
-  function rules() {
-    const d = document.getElementById('rules');
-    d.innerHTML = `<h2>How to play</h2><ul><li>Tap one of your men, then a rival to hit him or a chamber to move. Each man gets one move and one action per beat.</li><li>Blood flows one way, following the arrows. Going back costs 1 iron.</li><li>Red dots are pints. At zero, he dies. Gold dots are loyalty.</li><li><b>Blood in:</b> a man who is not sworn becomes sworn by making a kill. It heals him and makes him stronger.</li><li><b>Blood out:</b> a sworn man with no loyalty starts talking. You have one beat to give him blood or silence him. If he walks, you lose.</li><li>Giving blood follows real blood types. O− gives to everyone, AB+ takes from everyone.</li><li>Hits raise heat. At 10, a lockdown costs everyone loyalty.</li><li>Each chamber you hold when a beat ends pays 1 iron.</li><li>The panel tells you exactly what your rivals will do next. It is never wrong.</li></ul><button class="go" id="ok">Got it</button>`;
-    d.showModal(); d.querySelector('#ok').onclick = () => d.close();
-  }
-  title();
+  title(); requestAnimationFrame(frame);
 }

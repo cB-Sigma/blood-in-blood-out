@@ -1,99 +1,42 @@
 namespace bibo.api
 
-// The door between Blood and the page. A session lives in Blood behind a handle; the page sends
-// small numbers in and reads JSON back.
+// The door to the page: numbers in, one flat buffer of f32 out.
 
-pub struct Session { pub now: bibo.game.Game, pub past: Vec<bibo.game.Game>, pub said: str }
+@export("run_new") pub fn new(seed: u32) -> u64 { match std.hot.try_box_new(bibo.run.start(seed.to_u64())) { .Ok(h) => h, .Err(_) => 0 } }
+@export("run_free") pub fn free(h: u64) { let _ = std.hot.try_box_drop<bibo.run.Run>(h) }
 
-priv fn op_of(n: u32) -> Option<bibo.game.Op> {
-    match n { 0 => .Some(.Move), 1 => .Some(.Hit), 2 => .Some(.Guard), 3 => .Some(.Give), 4 => .Some(.Hustle), 5 => .Some(.Arm), 6 => .Some(.Bribe), _ => .None }
+/// One sixtieth of a second. Returns how many floats it wrote.
+@export("run_step") pub fn step(h: u64, mx: f64, my: f64, ax: f64, ay: f64, dash: u32, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<bibo.run.Run>(h) else { return 0 }
+    g.events.clear()
+    g.step(bibo.run.Input { mx, my, ax, ay, dash: dash != 0 })
+    let n = write(g, mut out)
+    let _ = std.hot.try_box_put<bibo.run.Run>(h, move g)
+    n
 }
 
-priv fn copy_out(text: str, mut out: [u8]) -> u32 {
-    if text.len() > out.len() { return 0 }
-    for i in 0..text.len() { out[i] = text.byte(i) }
-    text.len().to_u32()
-}
-
-@export("bibo_new") pub fn new(chapter: u32, perks: u32, dead: u32, blooded: u32) -> u64 {
-    let now = bibo.chapters.start(chapter.to_u64(), perks.to_u64(), dead.to_u64(), blooded.to_u64())
-    match std.hot.try_box_new(Session { now, past: [], said: "" }) { .Ok(h) => h, .Err(_) => 0 }
-}
-
-@export("bibo_free") pub fn free(h: u64) { let _ = std.hot.try_box_drop<Session>(h) }
-
-/// Returns 1 when the command was played.
-@export("bibo_play") pub fn play(h: u64, op: u32, a: u32, b: u32) -> u32 {
-    let .Some(kind) = op_of(op) else { return 0 }
-    let c = bibo.game.Cmd { op: kind, a: a.to_u64(), b: b.to_u64() }
-    std.hot.try_with_box_mut<Session, u32>(h) { mut s =>
-        let before = s.now.clone()
-        match s.now.play(c) {
-            .None => { s.past.push(before); s.said = ""; 1 },
-            .Some(why) => { s.said = why; 0 },
-        }
-    } ?? 0
-}
-
-@export("bibo_end_beat") pub fn end_beat(h: u64) -> u32 {
-    std.hot.try_with_box_mut<Session, u32>(h) { mut s =>
-        s.past.clear()
-        s.now.end_beat()
-        s.said = ""
-        1
-    } ?? 0
-}
-
-/// Takes back the last command of this beat.
-@export("bibo_undo") pub fn undo(h: u64) -> u32 {
-    std.hot.try_with_box_mut<Session, u32>(h) { mut s =>
-        match s.past.pop() catch { NotFound => return 0 } { g => { s.now = g; s.now.log.clear(); 1 } }
-    } ?? 0
-}
-
-@export("bibo_view") pub fn view(h: u64, mut out: [u8]) -> u32 {
-    let text = std.hot.try_with_box<Session, str>(h) { s => show(s) } ?? ""
-    copy_out(text, mut out)
-}
-
-@export("bibo_oath") pub fn oath(loopholes: u32, answers: u32, mut out: [u8]) -> u32 {
-    copy_out(bibo.oath.verdict_json(bibo.oath.Rules { loopholes: loopholes.to_u64(), answers: answers.to_u64() }), mut out)
-}
-
-priv fn events(name: str, list: [bibo.game.Event], mut o: str) {
-    o.push(",\"${name}\":[")
-    for i in 0..list.len() {
-        let e = list[i]
-        if i > 0 { o.push(",") }
-        o.push("[\"${e.kind}\",${e.a},${e.b},${e.n}]")
+/// Layout: 24 numbers about the run, then foes by 7, shots by 3, gifts by 4, events by 4.
+priv fn write(g: bibo.run.Run, mut out: [f32]) -> u32 {
+    let head: [f64; 24] = [
+        g.x, g.y, g.vx, g.vy, g.blood, g.score.to_f64(), g.kills.to_f64(), g.combo.to_f64(), g.combo_left, g.wave.to_f64(), g.time,
+        g.dash, g.dash_wait, g.safe, g.shield.to_f64(), g.rhesus, g.quick, if g.dead { 1.0 } else { 0.0 },
+        g.foes.len().to_f64(), g.shots.len().to_f64(), g.gifts.len().to_f64(), g.events.len().to_f64(),
+        g.x + g.orbit_x * 125.0, g.y + g.orbit_y * 125.0,
+    ]
+    let n: u64 = 0
+    for i in 0..24 { out[n] = head[i].to_f32(); n += 1 }
+    for f in g.foes {
+        out[n] = bibo.run.kind_id(f.kind).to_f64().to_f32()
+        out[n + 1] = f.x.to_f32()
+        out[n + 2] = f.y.to_f32()
+        out[n + 3] = f.arriving.to_f32()
+        out[n + 4] = f.mood.to_f64().to_f32()
+        out[n + 5] = f.hp.to_f64().to_f32()
+        out[n + 6] = f.vx.to_f32()
+        n += 7
     }
-    o.push("]")
-}
-
-priv fn show(s: Session) -> str {
-    let g = s.now.clone()
-    let o: str = "{\"chapter\":${g.chapter},\"perks\":${g.perks},\"iron\":${g.iron},\"heat\":${g.heat},\"beat\":${g.beat},\"limit\":${g.limit}"
-    o.push(",\"outcome\":\"${g.outcome}\",\"said\":\"${s.said}\",\"undo\":${s.past.len()},\"held\":[")
-    for r in 0..4u64 { if r > 0 { o.push(",") }; o.push("${g.held(r)}") }
-    o.push("],\"units\":[")
-    for i in 0..g.units.len() {
-        let u = g.units[i]
-        if i > 0 { o.push(",") }
-        o.push("{\"id\":${i},\"who\":${u.who},\"side\":\"${u.side}\",\"rank\":\"${u.rank}\",\"fate\":\"${u.fate}\",\"room\":${u.room}")
-        o.push(",\"pints\":${u.pints},\"max\":${u.max},\"dmg\":${g.damage(u)},\"loyalty\":${u.loyalty},\"kills\":${u.kills},\"type\":${bibo.cast.blood_type(u.who)}")
-        o.push(",\"moved\":${u.moved},\"acted\":${u.acted},\"guarding\":${u.guarding},\"armed\":${u.armed},\"talking\":${u.talking}}")
-    }
-    o.push("],\"legal\":[")
-    let legal = g.legal()
-    for i in 0..legal.len() {
-        let c = legal[i]
-        if i > 0 { o.push(",") }
-        o.push("[\"${c.op}\",${c.a},${c.b}]")
-    }
-    o.push("]")
-    events("log", g.log.view_of(), mut o)
-    let ahead = g.forecast()
-    events("forecast", ahead.view_of(), mut o)
-    o.push("}")
-    o
+    for s in g.shots { out[n] = s.x.to_f32(); out[n + 1] = s.y.to_f32(); out[n + 2] = s.life.to_f32(); n += 3 }
+    for p in g.gifts { out[n] = bibo.run.crew_id(p.crew).to_f64().to_f32(); out[n + 1] = p.x.to_f32(); out[n + 2] = p.y.to_f32(); out[n + 3] = p.life.to_f32(); n += 4 }
+    for e in g.events { out[n] = e.kind.to_f64().to_f32(); out[n + 1] = e.x.to_f32(); out[n + 2] = e.y.to_f32(); out[n + 3] = e.n.to_f32(); n += 4 }
+    n.to_u32()
 }

@@ -26,4 +26,4 @@ const ART = {
 };
 for (const [i, extra] of [[15, '<path d="M10 12l14 4-4 8-12-3Z" fill="#7a3b22"/>'], [16, '<ellipse cx="-22" cy="12" rx="11" ry="8" fill="#5b3b7d" opacity=".8"/>'], [17, '<path d="M0 8v18" stroke="#8f0d1c" stroke-width="5" stroke-linecap="round"/>'], [18, '<path d="M-20-32q20-14 40 0" stroke="#fff" stroke-width="7" fill="none"/>']])
   ART[i] = () => cell('#f0808a', '#a83a48', '#ffd9d9', 36, 34) + extra + eyes(12, -5) + mouth('M-8 18Q0 21 8 17');
-const portrait = (who, size = 96) => `<svg class="por" viewBox="-54 -62 108 116" width="${size}" height="${size}" aria-hidden="true">${ART[who]()}</svg>`;
+

@@ -1,10 +1,18 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Blood In Blood Out</title>
-<meta name="claude:search" content="A browser tactics game set in a prison shaped like a heart. The player runs a small crew of blood cells through five story chapters, moving, fighting and giving blood while keeping an oath that nobody leaves alive. A second screen checks the oath against loopholes. Deep red, cartoon characters, turn-based strategy.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2C20 10 27 15 27 21a11 10 0 0 1-22 0C5 15 12 10 16 2Z' fill='%23d3203a'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Pirata+One&display=swap">
-<style>/*STYLE*/</style></head><body><main id="app" style="height:100%"><p style="padding:24px">Opening the gate…</p></main><dialog id="rules"></dialog>
+<meta name="claude:search" content="A fast browser arcade game in a deep red arena. The player is a drop of plasma that is always bleeding out and dashes through pills and leeches to refill, chaining kills into combos before the blood runs dry. Short runs, instant restarts, high score, bosses. Mouse, keyboard and touch.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2C20 10 27 15 27 21a11 10 0 0 1-22 0C5 15 12 10 16 2Z' fill='%23ffcf5c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@600;700&family=Pirata+One&display=swap">
+<style>
+html,body{height:100%;margin:0;background:#26040a;color:#f8ead8;font:600 18px/1.4 Barlow,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;color-scheme:dark}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+#over{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:14px;padding:20px;pointer-events:none;text-shadow:0 2px 0 #26040a,0 0 18px #26040a}
+#over[hidden]{display:none}h1{font:400 clamp(58px,13vw,150px)/.88 'Pirata One',Barlow,serif;margin:0}#over p{margin:0;max-width:34ch}#big{font:400 clamp(64px,15vw,130px)/.9 'Pirata One',serif;color:#ffcf5c}
+.go{background:#ffcf5c;color:#26040a;padding:12px 24px;border-radius:12px;font-size:21px;text-shadow:none;animation:pop .47s infinite}@keyframes pop{0%{transform:scale(1.06)}60%,100%{transform:scale(1)}}
+#mute{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));min-height:44px;padding:0 16px;font:600 15px Barlow,sans-serif;color:#f8ead8;background:#26040acc;border:1px solid #8d2b38;border-radius:10px;cursor:pointer}
+@media(prefers-reduced-motion:reduce){.go{animation:none}}
+</style></head><body><canvas id="c" aria-label="Game arena"></canvas><div id="over" aria-live="polite"><h1>Blood In Blood Out</h1></div><button id="mute">Sound on</button>
 <script>{
 /*SCRIPT*/
 }</script></body></html>

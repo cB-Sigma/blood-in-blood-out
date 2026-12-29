@@ -1,0 +1,395 @@
+namespace bibo.run
+
+// One run. Sixty steps a second. You drain all the time, a dash kills whatever it passes through,
+// and every kill gives the dash straight back.
+
+pub fn W() -> f64 { 1800.0 }
+pub fn H() -> f64 { 1200.0 }
+priv fn DT() -> f64 { 1.0 / 60.0 }
+
+@derive(Copy, Eq) pub enum Kind { Aspirin, Tick, Heparin, Citrate, Dabi, Skeeter, Warfarin, Hirudo }
+@derive(Copy, Eq) pub enum Crew { Clot, Rhesus, Cap, Marrow }
+
+@derive(Copy) pub struct Foe {
+    pub kind: Kind
+    pub x: f64
+    pub y: f64
+    pub vx: f64 = 0.0
+    pub vy: f64 = 0.0
+    pub hp: i64 = 1
+    pub r: f64
+    /// Counts down while the foe is only a shadow on the floor.
+    pub arriving: f64 = 0.7
+    pub clock: f64
+    /// 0 walks, 1 winds up, 2 lunges.
+    pub mood: u64 = 0
+    pub hit_by: u64 = 0
+}
+@derive(Copy) pub struct Shot { pub x: f64, pub y: f64, pub vx: f64, pub vy: f64, pub life: f64 }
+@derive(Copy) pub struct Gift { pub crew: Crew, pub x: f64, pub y: f64, pub life: f64 }
+/// kind: 1 kill, 2 blast, 3 hurt, 4 dash, 5 gift, 6 new wave, 7 boss dead, 8 dead, 9 boss hit, 10 shield broke, 11 shot
+@derive(Copy) pub struct Event { pub kind: u64, pub x: f64, pub y: f64, pub n: f64 }
+
+pub struct Run {
+    pub rng: u64
+    pub time: f64 = 0.0
+    pub blood: f64 = 100.0
+    pub score: u64 = 0
+    pub kills: u64 = 0
+    pub combo: u64 = 0
+    pub best_combo: u64 = 0
+    pub combo_left: f64 = 0.0
+    pub wave: u64 = 0
+    pub wave_left: f64 = 0.0
+    pub spawn_in: f64 = 0.0
+    pub x: f64 = 900.0
+    pub y: f64 = 600.0
+    pub vx: f64 = 0.0
+    pub vy: f64 = 0.0
+    pub dash: f64 = 0.0
+    pub dash_wait: f64 = 0.0
+    pub dash_id: u64 = 0
+    pub safe: f64 = 1.0
+    pub shield: u64 = 0
+    pub rhesus: f64 = 0.0
+    pub orbit_x: f64 = 1.0
+    pub orbit_y: f64 = 0.0
+    pub quick: f64 = 0.0
+    pub dead: bool = false
+    pub foes: Vec<Foe>
+    pub shots: Vec<Shot>
+    pub gifts: Vec<Gift>
+    pub events: Vec<Event>
+}
+
+pub struct Input { pub mx: f64, pub my: f64, pub ax: f64, pub ay: f64, pub dash: bool }
+
+pub fn start(seed: u64) -> Run { Run { rng: seed * 2 + 1, foes: [], shots: [], gifts: [], events: [] } }
+
+@overflow(wrap)
+priv fn roll(mut g: Run) -> u64 {
+    let x = g.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    g.rng = x
+    x >> 11
+}
+priv fn frac(mut g: Run) -> f64 { (roll(mut g) % 100000).to_f64() / 100000.0 }
+priv fn say(mut g: Run, kind: u64, x: f64, y: f64, n: f64) { g.events.push(Event { kind, x, y, n }) }
+priv fn len(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
+priv fn keep(v: f64, lo: f64, hi: f64) -> f64 { if v < lo { lo } else if v > hi { hi } else { v } }
+pub fn is_boss(k: Kind) -> bool { k is .Warfarin | .Hirudo }
+pub fn boss_hp(wave: u64) -> i64 { 6 + wave.to_i64() }
+pub fn chamber(g: Run) -> u64 { if g.wave == 0 { 0 } else { (g.wave - 1) / 4 % 4 } }
+
+priv fn body(k: Kind) -> f64 { match k { .Aspirin => 30.0, .Tick => 22.0, .Heparin => 34.0, .Citrate => 32.0, .Dabi => 30.0, .Skeeter => 24.0, .Warfarin => 80.0, .Hirudo => 84.0 } }
+priv fn worth(k: Kind) -> u64 { match k { .Aspirin => 10, .Tick => 5, .Heparin => 25, .Citrate => 30, .Dabi => 20, .Skeeter => 15, .Warfarin | .Hirudo => 500 } }
+
+priv fn spawn(mut g: Run, kind: Kind, x: f64, y: f64) {
+    if g.foes.len() >= 90 { return }
+    let clock = 0.8 + frac(mut g) * 1.5
+    g.foes.push(Foe { kind, x, y, r: body(kind), clock, hp: if is_boss(kind) { boss_hp(g.wave) } else { 1 } })
+}
+/// Somewhere in the arena, but never on top of the player.
+priv fn spawn_far(mut g: Run, kind: Kind) {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    for _try in 0..12 {
+        x = 70.0 + frac(mut g) * (W() - 140.0)
+        y = 70.0 + frac(mut g) * (H() - 140.0)
+        let d = len(x - g.x, y - g.y)
+        if d > 260.0 && d < 720.0 { break }
+    }
+    let n: u64 = if kind is .Tick { 5 } else { 1 }
+    for i in 0..n { spawn(mut g, kind, keep(x + (i % 3).to_f64() * 46.0, 40.0, W() - 40.0), keep(y + (i / 3).to_f64() * 46.0, 40.0, H() - 40.0)) }
+}
+priv fn pick_kind(mut g: Run) -> Kind {
+    let n = roll(mut g) % 100
+    let w = g.wave
+    if w >= 2 && n < 18 { .Tick } else if w >= 2 && n < 32 { .Dabi } else if w >= 3 && n < 50 { .Heparin } else if w >= 5 && n < 63 { .Citrate } else if w >= 6 && n < 75 { .Skeeter } else { .Aspirin }
+}
+
+priv fn direct(mut g: Run) {
+    let boss_up = false
+    for f in g.foes { if is_boss(f.kind) { boss_up = true } }
+    g.wave_left -= DT()
+    if g.wave_left <= 0.0 && !boss_up {
+        g.wave += 1
+        g.wave_left = 13.0
+        say(mut g, 6, g.x, g.y, g.wave.to_f64())
+        if g.wave % 4 == 0 { spawn_far(mut g, if g.wave % 8 == 4 { .Warfarin } else { .Hirudo }) }
+        let burst = 7 + std.num.min(g.wave, 9)
+        for _i in 0..burst { let k = pick_kind(mut g); spawn_far(mut g, k) }
+    }
+    g.spawn_in -= DT()
+    // Never leave the player with nothing to hit: an empty room is a slow death.
+    if g.spawn_in <= 0.0 || g.foes.len() < 7 + std.num.min(g.wave, 10) {
+        g.spawn_in = std.num.max(0.95 - g.wave.to_f64() * 0.045, 0.32)
+        let k = pick_kind(mut g)
+        spawn_far(mut g, k)
+    }
+}
+
+pub fn multiplier(g: Run) -> u64 { 1 + std.num.min(g.combo / 5, 9) }
+
+/// Blood per kill. Thins out as the waves climb.
+pub fn refill(g: Run) -> f64 { std.num.max(8.5 - g.wave.to_f64() * 0.6, 1.8) }
+
+priv fn kill(mut g: Run, f: Foe) {
+    g.kills += 1
+    g.combo += 1
+    g.best_combo = std.num.max(g.best_combo, g.combo)
+    g.combo_left = 2.4
+    g.score += worth(f.kind) * multiplier(g)
+    g.blood = std.num.min(g.blood + (if is_boss(f.kind) { 45.0 } else { refill(g) * (if f.kind is .Tick { 0.4 } else { 1.0 }) }), 100.0)
+    say(mut g, if is_boss(f.kind) { 7 } else { 1 }, f.x, f.y, kind_id(f.kind).to_f64())
+    if f.kind is .Dabi { g.shots.push(Shot { x: f.x, y: f.y, vx: 0.0, vy: 0.0, life: -0.12 }) }
+    // Your crew shows up on its own: every boss, and every 22nd kill.
+    if is_boss(f.kind) || g.kills % 30 == 0 {
+        let crew: Crew = match roll(mut g) % 4 { 0 => .Clot, 1 => .Rhesus, 2 => .Cap, _ => .Marrow }
+        g.gifts.push(Gift { crew, x: f.x, y: f.y, life: 9.0 })
+    }
+}
+pub fn kind_id(k: Kind) -> u64 { match k { .Aspirin => 0, .Tick => 1, .Heparin => 2, .Citrate => 3, .Dabi => 4, .Skeeter => 5, .Warfarin => 6, .Hirudo => 7 } }
+pub fn crew_id(c: Crew) -> u64 { match c { .Clot => 0, .Rhesus => 1, .Cap => 2, .Marrow => 3 } }
+
+priv fn hurt(mut g: Run, amount: f64) {
+    if g.safe > 0.0 || g.dash > 0.0 || g.dead { return }
+    g.safe = 0.8
+    if g.shield > 0 { g.shield -= 1; say(mut g, 10, g.x, g.y, 0.0); return }
+    g.blood -= amount * (0.7 + g.wave.to_f64() * 0.11)
+    g.combo = 0
+    say(mut g, 3, g.x, g.y, amount)
+}
+
+/// Kills everything small within `reach`. Bosses lose three.
+priv fn blast(mut g: Run, x: f64, y: f64, reach: f64) {
+    say(mut g, 2, x, y, reach)
+    let left: Vec<Foe> = []
+    let gone: Vec<Foe> = []
+    for f in g.foes {
+        if f.arriving > 0.0 || len(f.x - x, f.y - y) > reach + f.r { left.push(f); continue }
+        let n = f
+        n.hp -= 3
+        if n.hp <= 0 || !is_boss(f.kind) { gone.push(n) } else { left.push(n) }
+    }
+    g.foes = left
+    for f in gone { kill(mut g, f) }
+}
+
+/// Leans the dash toward a foe you are roughly aiming at. With no aim at all, takes the nearest.
+priv fn aim(g: Run, ax: f64, ay: f64) -> (f64, f64) {
+    let a = len(ax, ay)
+    let best: f64 = 1000000.0
+    let out = if a > 0.01 { (ax / a, ay / a) } else { (0.0, 0.0) }
+    for f in g.foes {
+        if f.arriving > 0.0 { continue }
+        let dx = f.x - g.x
+        let dy = f.y - g.y
+        let d = std.num.max(len(dx, dy), 1.0)
+        if d > 470.0 { continue }
+        let facing = if a > 0.01 { (dx * ax + dy * ay) / (d * a) } else { 1.0 }
+        if facing < 0.82 { continue }
+        let cost = d + (1.0 - facing) * 900.0
+        if cost < best { best = cost; out = (dx / d, dy / d) }
+    }
+    out
+}
+
+pub fn Run.step(mut g: Run, in_: Input) {
+    if g.dead { return }
+    let dt = DT()
+    g.time += dt
+    g.safe -= dt
+    g.dash_wait -= dt
+    g.rhesus -= dt
+    g.quick -= dt
+    g.combo_left -= dt
+    if g.combo_left <= 0.0 { g.combo = 0 }
+    direct(mut g)
+
+    // Moving and dashing.
+    if in_.dash && g.dash_wait <= 0.0 && g.dash <= 0.0 {
+        let (dx, dy) = aim(g, in_.ax, in_.ay)
+        if dx != 0.0 || dy != 0.0 {
+            g.dash = 0.15
+            g.dash_wait = if g.quick > 0.0 { 0.2 } else { 0.5 }
+            g.dash_id += 1
+            g.vx = dx * 2500.0
+            g.vy = dy * 2500.0
+            say(mut g, 4, g.x, g.y, 0.0)
+        }
+    }
+    if g.dash > 0.0 {
+        g.dash -= dt
+        if g.dash <= 0.0 { g.vx = g.vx * 0.22; g.vy = g.vy * 0.22; g.safe = std.num.max(g.safe, 0.12) }
+    } else {
+        let m = std.num.max(len(in_.mx, in_.my), 1.0)
+        let top = if g.quick > 0.0 { 620.0 } else { 440.0 }
+        g.vx += (in_.mx / m * top - g.vx) * 0.24
+        g.vy += (in_.my / m * top - g.vy) * 0.24
+    }
+    g.x = keep(g.x + g.vx * dt, 36.0, W() - 36.0)
+    g.y = keep(g.y + g.vy * dt, 36.0, H() - 36.0)
+
+    // Rhesus circles you and hits what he touches.
+    let c = 0.99619470
+    let s = 0.08715574
+    let ox = g.orbit_x * c - g.orbit_y * s
+    g.orbit_y = g.orbit_x * s + g.orbit_y * c
+    g.orbit_x = ox
+
+    foes_act(mut g, dt)
+    strike(mut g)
+    shots_fly(mut g, dt)
+
+    let kept: Vec<Gift> = []
+    let took: Vec<Gift> = []
+    for gift in g.gifts {
+        let n = gift
+        n.life -= dt
+        if len(n.x - g.x, n.y - g.y) < 80.0 { took.push(n) } else if n.life > 0.0 { kept.push(n) }
+    }
+    g.gifts = kept
+    for gift in took {
+        say(mut g, 5, gift.x, gift.y, crew_id(gift.crew).to_f64())
+        match gift.crew {
+            .Clot => g.shield = std.num.min(g.shield + 2, 4),
+            .Rhesus => g.rhesus = 12.0,
+            .Cap => g.quick = 9.0,
+            .Marrow => { g.blood = 100.0; blast(mut g, g.x, g.y, 430.0) },
+        }
+    }
+
+    // Blood out.
+    g.blood -= (3.5 + g.wave.to_f64() * 0.95) * dt
+    if g.blood <= 0.0 { g.blood = 0.0; g.dead = true; say(mut g, 8, g.x, g.y, 0.0) }
+}
+
+priv fn foes_act(mut g: Run, dt: f64) {
+    let pace = 1.0 + std.num.min(g.wave.to_f64() * 0.03, 0.5)
+    let born: Vec<(Kind, f64, f64)> = []
+    for i in 0..g.foes.len() {
+        let f = g.foes[i]
+        if f.arriving > 0.0 { g.foes[i].arriving -= dt; continue }
+        let dx = g.x - f.x
+        let dy = g.y - f.y
+        let d = std.num.max(len(dx, dy), 1.0)
+        let ux = dx / d
+        let uy = dy / d
+        f.clock -= dt
+        let speed: f64 = match f.kind { .Aspirin => 170.0, .Tick => 250.0, .Heparin => 130.0, .Citrate => 120.0, .Dabi => 150.0, .Skeeter => 300.0, .Warfarin => 110.0, .Hirudo => 95.0 }
+        let wx = ux * speed * pace
+        let wy = uy * speed * pace
+        match f.kind {
+            .Heparin | .Warfarin => {
+                if f.mood == 0 && f.clock <= 0.0 && d < 700.0 { f.mood = 1; f.clock = 0.5 }
+                else if f.mood == 1 && f.clock <= 0.0 { f.mood = 2; f.clock = 0.35; f.vx = ux * 1050.0; f.vy = uy * 1050.0 }
+                else if f.mood == 2 && f.clock <= 0.0 {
+                    f.mood = 0
+                    f.clock = 1.2
+                    if f.kind is .Warfarin { ring(mut g, f.x, f.y) }
+                }
+                if f.mood == 1 { wx = 0.0; wy = 0.0 }
+            },
+            .Citrate => {
+                if d < 330.0 { wx = -wx; wy = -wy }
+                if f.clock <= 0.0 {
+                    f.clock = 1.9
+                    g.shots.push(Shot { x: f.x, y: f.y, vx: ux * 430.0, vy: uy * 430.0, life: 4.0 })
+                    say(mut g, 11, f.x, f.y, 0.0)
+                }
+            },
+            .Skeeter => {
+                // Weaves: sideways one moment, straight in the next.
+                if f.clock <= 0.0 { f.clock = 0.45; f.mood = (f.mood + 1) % 4 }
+                if f.mood == 1 { wx = -uy * speed; wy = ux * speed } else if f.mood == 3 { wx = uy * speed; wy = -ux * speed }
+            },
+            .Hirudo => if f.clock <= 0.0 {
+                f.clock = 2.2
+                for k in 0..3 { born.push((.Tick, f.x + (k.to_f64() - 1.0) * 70.0, f.y + 90.0)) }
+                ring(mut g, f.x, f.y)
+            },
+            _ => (),
+        }
+        let lunging = f.mood == 2 && f.kind is .Heparin | .Warfarin
+        if !lunging { f.vx += (wx - f.vx) * 0.12; f.vy += (wy - f.vy) * 0.12 }
+        // Shoulder room, so a crowd reads as a crowd.
+        for j in 0..g.foes.len() {
+            if j == i { continue }
+            let o = g.foes[j]
+            let ex = f.x - o.x
+            let ey = f.y - o.y
+            let e = len(ex, ey)
+            if e > 0.1 && e < (f.r + o.r) * 0.85 { f.x += ex / e * 1.6; f.y += ey / e * 1.6 }
+        }
+        f.x = keep(f.x + f.vx * dt, f.r, W() - f.r)
+        f.y = keep(f.y + f.vy * dt, f.r, H() - f.r)
+        g.foes[i] = f
+        if len(g.x - f.x, g.y - f.y) < f.r + 20.0 { hurt(mut g, if is_boss(f.kind) { 24.0 } else if f.kind is .Tick { 8.0 } else { 14.0 }) }
+    }
+    for b in born { spawn(mut g, b.0, keep(b.1, 40.0, W() - 40.0), keep(b.2, 40.0, H() - 40.0)) }
+}
+
+/// Twelve pills in a circle.
+priv fn ring(mut g: Run, x: f64, y: f64) {
+    let ux: f64 = 1.0
+    let uy: f64 = 0.0
+    for _i in 0..12 {
+        g.shots.push(Shot { x, y, vx: ux * 330.0, vy: uy * 330.0, life: 3.2 })
+        let nx = ux * 0.8660254 - uy * 0.5
+        uy = ux * 0.5 + uy * 0.8660254
+        ux = nx
+    }
+    say(mut g, 11, x, y, 1.0)
+}
+
+/// Whatever the dash or Rhesus is touching right now.
+priv fn strike(mut g: Run) {
+    let left: Vec<Foe> = []
+    let gone: Vec<Foe> = []
+    let rx = g.x + g.orbit_x * 125.0
+    let ry = g.y + g.orbit_y * 125.0
+    let chips: Vec<Foe> = []
+    for f in g.foes {
+        let n = f
+        if f.arriving <= 0.0 {
+            let dashed = g.dash > 0.0 && f.hit_by != g.dash_id && len(f.x - g.x, f.y - g.y) < f.r + 48.0
+            let punched = g.rhesus > 0.0 && !is_boss(f.kind) && len(f.x - rx, f.y - ry) < f.r + 42.0
+            if dashed || punched { n.hp -= 1; n.hit_by = g.dash_id; if n.hp > 0 { chips.push(n) } }
+        }
+        if n.hp <= 0 { gone.push(n) } else { left.push(n) }
+    }
+    g.foes = left
+    if gone.len() + chips.len() > 0 { g.dash_wait = std.num.min(g.dash_wait, 0.0) }
+    for f in chips { g.blood = std.num.min(g.blood + 4.0, 100.0); g.combo += 1; g.combo_left = 2.4; say(mut g, 9, f.x, f.y, f.hp.to_f64()) }
+    for f in gone { kill(mut g, f) }
+}
+
+priv fn shots_fly(mut g: Run, dt: f64) {
+    let kept: Vec<Shot> = []
+    let fuses: Vec<Shot> = []
+    let burst = false
+    for s in g.shots {
+        let n = s
+        // A negative life is Dabi's fuse, counting up to the bang.
+        if s.life < 0.0 {
+            n.life += dt
+            if n.life >= 0.0 { fuses.push(n) } else { kept.push(n) }
+            continue
+        }
+        n.x += s.vx * dt
+        n.y += s.vy * dt
+        n.life -= dt
+        if n.life <= 0.0 || n.x < 0.0 || n.y < 0.0 || n.x > W() || n.y > H() { continue }
+        if len(n.x - g.x, n.y - g.y) < 34.0 {
+            if g.dash > 0.0 { continue }
+            if g.safe <= 0.0 { burst = true; continue }
+        }
+        kept.push(n)
+    }
+    g.shots = kept
+    if burst { hurt(mut g, 12.0) }
+    for f in fuses { blast(mut g, f.x, f.y, 190.0) }
+}
