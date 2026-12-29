@@ -95,6 +95,8 @@ priv fn frac(mut g: Run) -> f64 { (roll(mut g) % 100000).to_f64() / 100000.0 }
 priv fn say(mut g: Run, kind: u64, x: f64, y: f64, n: f64) { g.events.push(Event { kind, x, y, n }) }
 priv fn len(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
 priv fn keep(v: f64, lo: f64, hi: f64) -> f64 { if v < lo { lo } else if v > hi { hi } else { v } }
+/// Only lifters use the bench. Skeeter counts to three as well.
+pub fn benched(f: Foe) -> bool { f.kind is .Lifter && f.mood == 3 }
 pub fn is_boss(k: Kind) -> bool { k is .Warfarin | .Hirudo }
 pub fn boss_hp(wave: u64) -> i64 { 6 + wave.to_i64() }
 pub fn chamber(g: Run) -> u64 { if g.wave == 0 { 0 } else { (g.wave - 1) / 4 % 4 } }
@@ -522,7 +524,7 @@ priv fn foes_act(mut g: Run, dt: f64) {
         f.x = keep(f.x + f.vx * dt, f.r, W() - f.r)
         f.y = keep(f.y + f.vy * dt, f.r, H() - f.r)
         g.foes[i] = f
-        if f.mood != 3 && len(g.x - f.x, g.y - f.y) < f.r + 20.0 { hurt(mut g, if is_boss(f.kind) { 24.0 } else if f.mood == 3 { 0.0 } else if f.kind is .Lifter { 20.0 } else if f.kind is .Tick { 8.0 } else { 14.0 }) }
+        if !benched(f) && len(g.x - f.x, g.y - f.y) < f.r + 20.0 { hurt(mut g, if is_boss(f.kind) { 24.0 } else if f.kind is .Lifter { 20.0 } else if f.kind is .Tick { 8.0 } else { 14.0 }) }
     }
     for b in born { spawn(mut g, b.0, keep(b.1, 40.0, W() - 40.0), keep(b.2, 40.0, H() - 40.0)) }
 }

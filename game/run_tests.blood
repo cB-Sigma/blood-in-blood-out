@@ -95,3 +95,15 @@ test "a jailbreak empties the cells" {
     for f in g.foes { if f.kind is .Inmate { out += 1 } }
     assert out >= 9
 }
+
+test "Skeeter bites in every part of his weave" {
+    for mood in 0..4u64 {
+        let g = bibo.run.start(1)
+        g.wave = 1
+        g.wave_left = 99.0
+        g.safe = 0.0
+        g.foes.push(bibo.run.Foe { kind: .Skeeter, x: g.x, y: g.y, r: 24.0, arriving: 0.0, clock: 9.0, mood })
+        g.step(still())
+        assert g.blood < 95.0
+    }
+}
