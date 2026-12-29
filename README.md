@@ -20,6 +20,15 @@ you should not trust.
 You fight through East Los, San Quentin, the tier and the river wall. Every 13 to 20 seconds something
 goes wrong: a lowrider, a blackout, a police raid, a gang march, a jailbreak or Día de los Muertos.
 
+## Weapons
+
+Rivals drop them. Walk over one and it goes to work: guns and throws aim and fire on their own while
+you keep slashing. Kills from a distance only put back half the blood, so you still have to get close.
+
+Machete, shotgun, tommy gun, padlock in a sock, pruno bombs, dumbbell, and La Chancla.
+
+![La Chancla](shots/chancla.png)
+
 ## Play
 
 Open `index.html`. It is one file and needs no server.

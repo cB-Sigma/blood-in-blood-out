@@ -7,8 +7,10 @@ pub fn W() -> f64 { 1800.0 }
 pub fn H() -> f64 { 1200.0 }
 priv fn DT() -> f64 { 1.0 / 60.0 }
 
-@derive(Copy, Eq) pub enum Kind { Aspirin, Tick, Heparin, Citrate, Dabi, Skeeter, Warfarin, Hirudo, Inmate, Lifter, Cop }
+@derive(Copy, Eq) pub enum Kind { Aspirin, Tick, Heparin, Citrate, Dabi, Skeeter, Warfarin, Hirudo, Inmate, Lifter, Cop, Gunner }
 @derive(Copy, Eq) pub enum Crew { Clot, Rhesus, Cap, Marrow, Popeye }
+/// What you can pick up off the floor. A shiv is what you have when you have nothing.
+@derive(Copy, Eq) pub enum Weapon { Shiv, Machete, Shotgun, Tommy, Sock, Pruno, Dumbbell, Chancla }
 /// Things nobody warned you about.
 @derive(Copy, Eq) pub enum Twist { Quiet, Lowrider, Blackout, Raid, March, Muertos, Jailbreak }
 
@@ -26,12 +28,18 @@ priv fn DT() -> f64 { 1.0 / 60.0 }
     /// 0 walks, 1 winds up, 2 lunges, 3 is still on the bench.
     pub mood: u64 = 0
     pub hit_by: u64 = 0
+    /// Ranged weapons cannot land on a tough foe twice in a blink.
+    pub sore: f64 = 0.0
 }
 @derive(Copy) pub struct Shot { pub x: f64, pub y: f64, pub vx: f64, pub vy: f64, pub life: f64 }
 @derive(Copy) pub struct Gift { pub crew: Crew, pub x: f64, pub y: f64, pub life: f64 }
+/// Anything you threw or fired. kind: 0 bullet, 1 dumbbell, 2 chancla, 3 bottle.
+@derive(Copy) pub struct Slug { pub kind: u64, pub x: f64, pub y: f64, pub vx: f64, pub vy: f64, pub life: f64, pub hits: u64 }
+@derive(Copy) pub struct Fire { pub x: f64, pub y: f64, pub life: f64 }
+@derive(Copy) pub struct Crate { pub weapon: Weapon, pub x: f64, pub y: f64, pub life: f64 }
 /// A searchlight across the whole arena: a row or a column. It warns, then it fires.
 @derive(Copy) pub struct Beam { pub row: bool, pub at: f64, pub clock: f64 }
-/// kind: 12 twist, 13 second wind, 14 beam fires, 17 baton, 18 cell door, 19 off the bench, 15 Popeye sold you out, 16 car hits; and 1 kill, 2 blast, 3 hurt, 4 dash, 5 gift, 6 new wave, 7 boss dead, 8 dead, 9 boss hit, 10 shield broke, 11 shot
+/// kind: 20 weapon taken, 21 fired, 22 empty, 23 fire lit, 24 gunner aims, 12 twist, 13 second wind, 14 beam fires, 17 baton, 18 cell door, 19 off the bench, 15 Popeye sold you out, 16 car hits; and 1 kill, 2 blast, 3 hurt, 4 dash, 5 gift, 6 new wave, 7 boss dead, 8 dead, 9 boss hit, 10 shield broke, 11 shot
 @derive(Copy) pub struct Event { pub kind: u64, pub x: f64, pub y: f64, pub n: f64 }
 
 pub struct Run {
@@ -72,6 +80,18 @@ pub struct Run {
     pub car_v: f64 = 0.0
     pub car_wait: f64 = 0.0
     pub beams: Vec<Beam>
+    pub weapon: Weapon = .Shiv
+    /// Rounds, or seconds for the machete and the sock.
+    pub ammo: f64 = 0.0
+    pub gun_wait: f64 = 0.0
+    pub aim_x: f64 = 0.0
+    pub aim_y: f64 = 0.0
+    /// Set while something other than a blade or a fist is doing the killing.
+    pub far: bool = false
+    pub crate_at: u64 = 8
+    pub slugs: Vec<Slug>
+    pub fires: Vec<Fire>
+    pub crates: Vec<Crate>
     pub foes: Vec<Foe>
     pub shots: Vec<Shot>
     pub gifts: Vec<Gift>
@@ -80,7 +100,7 @@ pub struct Run {
 
 pub struct Input { pub mx: f64, pub my: f64, pub ax: f64, pub ay: f64, pub dash: bool }
 
-pub fn start(seed: u64) -> Run { Run { rng: seed * 2 + 1, foes: [], shots: [], gifts: [], events: [], beams: [] } }
+pub fn start(seed: u64) -> Run { Run { rng: seed * 2 + 1, foes: [], shots: [], gifts: [], events: [], beams: [], slugs: [], fires: [], crates: [] } }
 
 @overflow(wrap)
 priv fn roll(mut g: Run) -> u64 {
@@ -101,8 +121,8 @@ pub fn is_boss(k: Kind) -> bool { k is .Warfarin | .Hirudo }
 pub fn boss_hp(wave: u64) -> i64 { 6 + wave.to_i64() }
 pub fn chamber(g: Run) -> u64 { if g.wave == 0 { 0 } else { (g.wave - 1) / 4 % 4 } }
 
-priv fn body(k: Kind) -> f64 { match k { .Aspirin => 30.0, .Tick => 22.0, .Heparin => 34.0, .Citrate => 32.0, .Dabi => 30.0, .Skeeter => 24.0, .Warfarin => 80.0, .Hirudo => 84.0, .Inmate => 30.0, .Lifter => 48.0, .Cop => 34.0 } }
-priv fn worth(k: Kind) -> u64 { match k { .Aspirin => 10, .Tick => 5, .Heparin => 25, .Citrate => 30, .Dabi => 20, .Skeeter => 15, .Inmate => 15, .Lifter => 60, .Cop => 40, .Warfarin | .Hirudo => 500 } }
+priv fn body(k: Kind) -> f64 { match k { .Aspirin => 30.0, .Tick => 22.0, .Heparin => 34.0, .Citrate => 32.0, .Dabi => 30.0, .Skeeter => 24.0, .Warfarin => 80.0, .Hirudo => 84.0, .Inmate => 30.0, .Lifter => 48.0, .Cop => 34.0, .Gunner => 34.0 } }
+priv fn worth(k: Kind) -> u64 { match k { .Aspirin => 10, .Tick => 5, .Heparin => 25, .Citrate => 30, .Dabi => 20, .Skeeter => 15, .Inmate => 15, .Lifter => 60, .Cop => 40, .Gunner => 50, .Warfarin | .Hirudo => 500 } }
 
 priv fn spawn(mut g: Run, kind: Kind, x: f64, y: f64) {
     if g.foes.len() >= 90 { return }
@@ -125,7 +145,7 @@ priv fn spawn_far(mut g: Run, kind: Kind) {
 priv fn pick_kind(mut g: Run) -> Kind {
     let n = roll(mut g) % 100
     let w = g.wave
-    if w >= 2 && n < 18 { .Tick } else if w >= 2 && n < 32 { .Dabi } else if w >= 3 && n < 50 { .Heparin } else if w >= 5 && n < 63 { .Citrate } else if w >= 6 && n < 75 { .Skeeter } else { .Aspirin }
+    if w >= 2 && n < 18 { .Tick } else if w >= 2 && n < 32 { .Dabi } else if w >= 3 && n < 50 { .Heparin } else if w >= 5 && n < 63 { .Citrate } else if w >= 6 && n < 73 { .Skeeter } else if w >= 4 && n < 82 { .Gunner } else { .Aspirin }
 }
 
 priv fn direct(mut g: Run) {
@@ -175,9 +195,16 @@ priv fn kill(mut g: Run, f: Foe) {
     g.best_combo = std.num.max(g.best_combo, g.combo)
     g.combo_left = 2.4
     g.score += worth(f.kind) * multiplier(g)
-    g.blood = std.num.min(g.blood + (if is_boss(f.kind) { 45.0 } else { refill(g) * (if f.kind is .Tick { 0.4 } else { 1.0 }) }), 100.0)
+    g.blood = std.num.min(g.blood + (if is_boss(f.kind) { 45.0 } else { refill(g) * (if g.far { 0.5 } else { 1.0 }) * (if f.kind is .Tick { 0.4 } else { 1.0 }) }), 100.0)
     say(mut g, if is_boss(f.kind) { 7 } else { 1 }, f.x, f.y, kind_id(f.kind).to_f64())
     if f.kind is .Dabi { g.shots.push(Shot { x: f.x, y: f.y, vx: 0.0, vy: 0.0, life: -0.12 }) }
+    // Guns do half the healing: the good blood is up close.
+    let armed = f.kind is .Gunner && roll(mut g) % 3 == 0
+    if (g.kills >= g.crate_at || armed) && g.crates.len() < 3 {
+        g.crate_at = g.kills + 20
+        let w = random_weapon(mut g)
+        g.crates.push(Crate { weapon: w, x: keep(f.x, 60.0, W() - 60.0), y: keep(f.y, 60.0, H() - 60.0), life: 11.0 })
+    }
     // Your crew shows up on its own: every boss, and every 22nd kill.
     if is_boss(f.kind) || g.kills % 30 == 0 {
         let n = roll(mut g) % 9
@@ -186,8 +213,166 @@ priv fn kill(mut g: Run, f: Foe) {
         g.gifts.push(Gift { crew, x: f.x, y: f.y, life: 9.0 })
     }
 }
-pub fn kind_id(k: Kind) -> u64 { match k { .Aspirin => 0, .Tick => 1, .Heparin => 2, .Citrate => 3, .Dabi => 4, .Skeeter => 5, .Warfarin => 6, .Hirudo => 7, .Inmate => 8, .Lifter => 9, .Cop => 10 } }
+pub fn kind_id(k: Kind) -> u64 { match k { .Aspirin => 0, .Tick => 1, .Heparin => 2, .Citrate => 3, .Dabi => 4, .Skeeter => 5, .Warfarin => 6, .Hirudo => 7, .Inmate => 8, .Lifter => 9, .Cop => 10, .Gunner => 11 } }
 pub fn crew_id(c: Crew) -> u64 { match c { .Clot => 0, .Rhesus => 1, .Cap => 2, .Marrow => 3, .Popeye => 4 } }
+
+priv fn random_weapon(mut g: Run) -> Weapon {
+    let n = roll(mut g) % 7
+    let w: Weapon = if n == 0 { .Machete } else if n == 1 { .Shotgun } else if n == 2 { .Tommy } else if n == 3 { .Sock } else if n == 4 { .Pruno } else if n == 5 { .Dumbbell } else { .Chancla }
+    if w != g.weapon { w } else if w is .Shotgun { .Chancla } else { .Shotgun }
+}
+pub fn weapon_id(w: Weapon) -> u64 { match w { .Shiv => 0, .Machete => 1, .Shotgun => 2, .Tommy => 3, .Sock => 4, .Pruno => 5, .Dumbbell => 6, .Chancla => 7 } }
+pub fn full(w: Weapon) -> f64 { match w { .Shiv => 0.0, .Machete => 12.0, .Shotgun => 9.0, .Tommy => 80.0, .Sock => 11.0, .Pruno => 5.0, .Dumbbell => 3.0, .Chancla => 2.0 } }
+
+pub fn take_weapon(mut g: Run, w: Weapon) {
+    g.weapon = w
+    g.ammo = full(w)
+    g.gun_wait = 0.15
+    say(mut g, 20, g.x, g.y, weapon_id(w).to_f64())
+}
+
+/// Damages up to `max` foes near a point and says how many it touched.
+priv fn hit_near(mut g: Run, x: f64, y: f64, reach: f64, max: u64) -> u64 {
+    let left: Vec<Foe> = []
+    let gone: Vec<Foe> = []
+    let n: u64 = 0
+    for f in g.foes {
+        if f.arriving > 0.0 || n >= max || len(f.x - x, f.y - y) > reach + f.r { left.push(f); continue }
+        n += 1
+        let h = f
+        if f.sore <= 0.0 { h.hp -= 1; h.sore = 0.13 }
+        if h.hp <= 0 { gone.push(h) } else { left.push(h) }
+    }
+    g.foes = left
+    g.far = true
+    for f in gone { kill(mut g, f) }
+    g.far = false
+    n
+}
+
+/// Guns and throws go off on their own whenever there is somebody to hit.
+priv fn arsenal(mut g: Run, dt: f64) {
+    for i in 0..g.foes.len() { g.foes[i].sore -= dt }
+    let kept: Vec<Crate> = []
+    let took: Vec<Crate> = []
+    for c in g.crates {
+        let n = c
+        n.life -= dt
+        if len(n.x - g.x, n.y - g.y) < 80.0 { took.push(n) } else if n.life > 0.0 { kept.push(n) }
+    }
+    g.crates = kept
+    for c in took { take_weapon(mut g, c.weapon) }
+
+    g.gun_wait -= dt
+    match g.weapon {
+        .Shiv => (),
+        .Machete => g.ammo -= dt,
+        .Sock => {
+            g.ammo -= dt
+            // Two padlocks, opposite each other, further out than Magic.
+            let ox = g.orbit_x * 165.0
+            let oy = g.orbit_y * 165.0
+            let _ = hit_near(mut g, g.x + ox, g.y + oy, 34.0, 9)
+            let _ = hit_near(mut g, g.x - ox, g.y - oy, 34.0, 9)
+        },
+        _ => if g.gun_wait <= 0.0 && g.ammo > 0.0 { shoot(mut g) },
+    }
+    if g.ammo <= 0.0 && !(g.weapon is .Shiv) { g.weapon = .Shiv; say(mut g, 22, g.x, g.y, 0.0) }
+
+    let flying = g.slugs.clone()
+    g.slugs.clear()
+    for s in flying { fly(mut g, s, dt) }
+    let burning = g.fires.clone()
+    g.fires.clear()
+    for f in burning {
+        let n = f
+        n.life -= dt
+        let _ = hit_near(mut g, n.x, n.y, 105.0, 90)
+        if n.life > 0.0 { g.fires.push(n) }
+    }
+}
+
+priv fn shoot(mut g: Run) {
+    let (ux, uy) = target(g, g.aim_x, g.aim_y)
+    if ux == 0.0 && uy == 0.0 { return }
+    g.ammo -= 1.0
+    say(mut g, 21, g.x + ux * 60.0, g.y + uy * 60.0, weapon_id(g.weapon).to_f64())
+    match g.weapon {
+        .Shotgun => {
+            g.gun_wait = 0.5
+            for i in 0..7 {
+                let t = (i.to_f64() - 3.0) * 0.11
+                g.slugs.push(Slug { kind: 0, x: g.x + ux * 55.0, y: g.y + uy * 55.0, vx: (ux - uy * t) * 1500.0, vy: (uy + ux * t) * 1500.0, life: 0.34, hits: 2 })
+            }
+            // It kicks.
+            if g.dash <= 0.0 { g.vx -= ux * 420.0; g.vy -= uy * 420.0 }
+        },
+        .Tommy => {
+            g.gun_wait = 0.065
+            let t = (frac(mut g) - 0.5) * 0.24
+            g.slugs.push(Slug { kind: 0, x: g.x + ux * 55.0, y: g.y + uy * 55.0, vx: (ux - uy * t) * 1700.0, vy: (uy + ux * t) * 1700.0, life: 0.5, hits: 1 })
+        },
+        .Pruno => { g.gun_wait = 0.7; g.slugs.push(Slug { kind: 3, x: g.x, y: g.y, vx: ux * 800.0, vy: uy * 800.0, life: 0.38, hits: 0 }) },
+        .Dumbbell => { g.gun_wait = 1.1; g.slugs.push(Slug { kind: 1, x: g.x, y: g.y, vx: ux * 950.0, vy: uy * 950.0, life: 5.0, hits: 0 }) },
+        .Chancla => { g.gun_wait = 1.6; g.slugs.push(Slug { kind: 2, x: g.x, y: g.y, vx: ux * 1100.0, vy: uy * 1100.0, life: 6.0, hits: 12 }) },
+        _ => (),
+    }
+}
+
+/// Whoever you are pointing at, or else whoever is closest.
+priv fn target(g: Run, ax: f64, ay: f64) -> (f64, f64) {
+    let a = std.num.max(len(ax, ay), 0.001)
+    let best: f64 = 1000000.0
+    let out = (0.0, 0.0)
+    for f in g.foes {
+        if f.arriving > 0.0 { continue }
+        let dx = f.x - g.x
+        let dy = f.y - g.y
+        let d = std.num.max(len(dx, dy), 1.0)
+        if d > 620.0 { continue }
+        let cost = d - (dx * ax + dy * ay) / (d * a) * 260.0
+        if cost < best { best = cost; out = (dx / d, dy / d) }
+    }
+    out
+}
+
+priv fn fly(mut g: Run, s: Slug, dt: f64) {
+    let n = s
+    n.life -= dt
+    if s.kind == 2 {
+        // The chancla always finds you.
+        let near: f64 = 1000000.0
+        let tx = g.x
+        let ty = g.y
+        for f in g.foes {
+            let d = len(f.x - n.x, f.y - n.y)
+            if f.arriving <= 0.0 && f.sore <= 0.0 && d < near { near = d; tx = f.x; ty = f.y }
+        }
+        let d = std.num.max(len(tx - n.x, ty - n.y), 1.0)
+        n.vx += ((tx - n.x) / d * 1250.0 - n.vx) * 0.2
+        n.vy += ((ty - n.y) / d * 1250.0 - n.vy) * 0.2
+    }
+    n.x += n.vx * dt
+    n.y += n.vy * dt
+    if s.kind == 1 {
+        if n.x < 50.0 || n.x > W() - 50.0 { n.vx = -n.vx; n.x = keep(n.x, 50.0, W() - 50.0) }
+        if n.y < 50.0 || n.y > H() - 50.0 { n.vy = -n.vy; n.y = keep(n.y, 50.0, H() - 50.0) }
+    } else if n.x < 0.0 || n.y < 0.0 || n.x > W() || n.y > H() {
+        if s.kind == 0 { return }
+        n.x = keep(n.x, 20.0, W() - 20.0)
+        n.y = keep(n.y, 20.0, H() - 20.0)
+    }
+    if s.kind == 3 {
+        if n.life > 0.0 { g.slugs.push(n) } else { g.fires.push(Fire { x: n.x, y: n.y, life: 3.2 }); say(mut g, 23, n.x, n.y, 0.0) }
+        return
+    }
+    if s.kind == 1 { let _ = hit_near(mut g, n.x, n.y, 44.0, 90) } else {
+        let hit = hit_near(mut g, n.x, n.y, if s.kind == 2 { 34.0 } else { 12.0 }, 1)
+        if hit >= n.hits { return }
+        n.hits -= hit
+    }
+    if n.life > 0.0 { g.slugs.push(n) }
+}
 
 priv fn hurt(mut g: Run, amount: f64) {
     if g.twist is .Muertos || g.safe > 0.0 || g.dash > 0.0 || g.dead { return }
@@ -275,6 +460,8 @@ pub fn Run.step(mut g: Run, in_: Input) {
     g.orbit_y = g.orbit_x * s + g.orbit_y * c
     g.orbit_x = ox
 
+    if in_.ax != 0.0 || in_.ay != 0.0 { g.aim_x = in_.ax; g.aim_y = in_.ay }
+    arsenal(mut g, dt)
     twists(mut g, dt)
     foes_act(mut g, dt)
     batons(mut g)
@@ -471,7 +658,7 @@ priv fn foes_act(mut g: Run, dt: f64) {
         let ux = dx / d
         let uy = dy / d
         f.clock -= dt
-        let speed: f64 = match f.kind { .Aspirin => 170.0, .Tick => 250.0, .Heparin => 130.0, .Citrate => 120.0, .Dabi => 150.0, .Skeeter => 300.0, .Warfarin => 110.0, .Hirudo => 95.0, .Inmate => 215.0, .Lifter => 165.0, .Cop => 235.0 }
+        let speed: f64 = match f.kind { .Aspirin => 170.0, .Tick => 250.0, .Heparin => 130.0, .Citrate => 120.0, .Dabi => 150.0, .Skeeter => 300.0, .Warfarin => 110.0, .Hirudo => 95.0, .Inmate => 215.0, .Lifter => 165.0, .Cop => 235.0, .Gunner => 150.0 }
         let wx = ux * speed * pace
         let wy = uy * speed * pace
         match f.kind {
@@ -491,6 +678,16 @@ priv fn foes_act(mut g: Run, dt: f64) {
                     f.clock = 1.9
                     g.shots.push(Shot { x: f.x, y: f.y, vx: ux * 430.0, vy: uy * 430.0, life: 4.0 })
                     say(mut g, 11, f.x, f.y, 0.0)
+                }
+            },
+            .Gunner => {
+                if f.mood == 1 { wx = 0.0; wy = 0.0 } else if d < 380.0 { wx = -wx; wy = -wy }
+                if f.clock <= 0.0 && f.mood == 0 { f.mood = 1; f.clock = 0.75; say(mut g, 24, f.x, f.y, 0.0) }
+                else if f.clock <= 0.0 {
+                    f.mood = 0
+                    f.clock = 2.4
+                    for k in 0..3 { let v = 720.0 - k.to_f64() * 90.0; g.shots.push(Shot { x: f.x + ux * 40.0, y: f.y + uy * 40.0, vx: ux * v, vy: uy * v, life: 3.0 }) }
+                    say(mut g, 11, f.x, f.y, 2.0)
                 }
             },
             .Skeeter => {
@@ -552,7 +749,7 @@ priv fn strike(mut g: Run) {
     for f in g.foes {
         let n = f
         if f.arriving <= 0.0 {
-            let dashed = g.dash > 0.0 && f.hit_by != g.dash_id && len(f.x - g.x, f.y - g.y) < f.r + 48.0
+            let dashed = g.dash > 0.0 && f.hit_by != g.dash_id && len(f.x - g.x, f.y - g.y) < f.r + (if g.weapon is .Machete { 125.0 } else { 48.0 })
             let frenzy = g.twist is .Muertos && !is_boss(f.kind) && len(f.x - g.x, f.y - g.y) < f.r + 44.0
             let punched = frenzy || g.rhesus > 0.0 && !is_boss(f.kind) && len(f.x - rx, f.y - ry) < f.r + 42.0
             if dashed || punched { n.hp -= 1; n.hit_by = g.dash_id; if n.hp > 0 { chips.push(n) } }

@@ -15,17 +15,18 @@ namespace bibo.api
     n
 }
 
-/// Layout: 32 numbers about the run, then foes by 7, shots by 3, gifts by 4, events by 4, beams by 3.
+/// Layout: 40 numbers about the run, then foes by 7, shots by 3, gifts by 4, events by 4, beams by 3, slugs by 5, fires by 3, crates by 4.
 priv fn write(g: bibo.run.Run, mut out: [f32]) -> u32 {
-    let head: [f64; 32] = [
+    let head: [f64; 40] = [
         g.x, g.y, g.vx, g.vy, g.blood, g.score.to_f64(), g.kills.to_f64(), g.combo.to_f64(), g.combo_left, g.wave.to_f64(), g.time,
         g.dash, g.dash_wait, g.safe, g.shield.to_f64(), g.rhesus, g.quick, if g.dead { 1.0 } else { 0.0 },
         g.foes.len().to_f64(), g.shots.len().to_f64(), g.gifts.len().to_f64(), g.events.len().to_f64(),
         g.x + g.orbit_x * 125.0, g.y + g.orbit_y * 125.0,
         bibo.run.twist_id(g.twist).to_f64(), g.twist_left, if g.leg { 1.0 } else { 0.0 }, g.car_x, g.car_y, g.car_v, g.car_wait, g.beams.len().to_f64(),
+        bibo.run.weapon_id(g.weapon).to_f64(), g.ammo, g.slugs.len().to_f64(), g.fires.len().to_f64(), g.crates.len().to_f64(), bibo.run.full(g.weapon), 0.0, 0.0,
     ]
     let n: u64 = 0
-    for i in 0..32 { out[n] = head[i].to_f32(); n += 1 }
+    for i in 0..40 { out[n] = head[i].to_f32(); n += 1 }
     for f in g.foes {
         out[n] = bibo.run.kind_id(f.kind).to_f64().to_f32()
         out[n + 1] = f.x.to_f32()
@@ -40,5 +41,8 @@ priv fn write(g: bibo.run.Run, mut out: [f32]) -> u32 {
     for p in g.gifts { out[n] = bibo.run.crew_id(p.crew).to_f64().to_f32(); out[n + 1] = p.x.to_f32(); out[n + 2] = p.y.to_f32(); out[n + 3] = p.life.to_f32(); n += 4 }
     for e in g.events { out[n] = e.kind.to_f64().to_f32(); out[n + 1] = e.x.to_f32(); out[n + 2] = e.y.to_f32(); out[n + 3] = e.n.to_f32(); n += 4 }
     for b in g.beams { out[n] = if b.row { 1.0 } else { 0.0 }; out[n + 1] = b.at.to_f32(); out[n + 2] = b.clock.to_f32(); n += 3 }
+    for s in g.slugs { out[n] = s.kind.to_f64().to_f32(); out[n + 1] = s.x.to_f32(); out[n + 2] = s.y.to_f32(); out[n + 3] = s.vx.to_f32(); out[n + 4] = s.vy.to_f32(); n += 5 }
+    for f in g.fires { out[n] = f.x.to_f32(); out[n + 1] = f.y.to_f32(); out[n + 2] = f.life.to_f32(); n += 3 }
+    for c in g.crates { out[n] = bibo.run.weapon_id(c.weapon).to_f64().to_f32(); out[n + 1] = c.x.to_f32(); out[n + 2] = c.y.to_f32(); out[n + 3] = c.life.to_f32(); n += 4 }
     n.to_u32()
 }

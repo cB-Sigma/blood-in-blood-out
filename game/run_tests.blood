@@ -107,3 +107,37 @@ test "Skeeter bites in every part of his weave" {
         assert g.blood < 95.0
     }
 }
+
+test "every weapon kills, runs out, and leaves you with a shiv" {
+    let all: [bibo.run.Weapon; 7] = [.Machete, .Shotgun, .Tommy, .Sock, .Pruno, .Dumbbell, .Chancla]
+    for w in all {
+        let g = bibo.run.start(7)
+        g.wave = 1
+        g.wave_left = 99.0
+        g.twist_in = 99.0
+        g.crate_at = 100000
+        bibo.run.take_weapon(mut g, w)
+        for i in 0..900 {
+            g.blood = 100.0
+            g.safe = 9.0
+            g.step(bibo.run.Input { mx: 0.0, my: 0.0, ax: 1.0, ay: 0.0, dash: w is .Machete && i % 20 == 0 })
+        }
+        assert g.kills > 0
+        assert g.weapon is .Shiv
+    }
+}
+
+test "blood from a gun is half as good" {
+    let g = bibo.run.start(7)
+    g.wave = 1
+    let near = bibo.run.refill(g)
+    g.wave_left = 99.0
+    g.spawn_in = 99.0
+    for k in 0..8 { g.foes.push(bibo.run.Foe { kind: .Aspirin, x: 1500.0, y: 200.0 + k.to_f64() * 60.0, r: 30.0, arriving: 9.0, clock: 9.0 }) }
+    g.foes.push(bibo.run.Foe { kind: .Aspirin, x: g.x + 100.0, y: g.y, r: 30.0, arriving: 0.0, clock: 9.0 })
+    g.blood = 40.0
+    g.slugs.push(bibo.run.Slug { kind: 0, x: g.x + 90.0, y: g.y, vx: 0.0, vy: 0.0, life: 1.0, hits: 1 })
+    g.step(still())
+    assert g.kills == 1
+    assert g.blood > 40.0 && g.blood < 40.0 + near * 0.6
+}
