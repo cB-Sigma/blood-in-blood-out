@@ -3,6 +3,8 @@
 A fast arcade game for the browser, and a love letter to the 1993 film. You are Miklo Sangre, bleeding
 out from the first second. Cut through the other gangs to put blood back in. Stop, and you die.
 
+![Players](https://img.shields.io/github/downloads/cB-Sigma/blood-in-blood-out/counter/player.txt?label=players&color=d3203a) ![Runs](https://img.shields.io/github/downloads/cB-Sigma/blood-in-blood-out/counter/play.txt?label=runs&color=d3203a)
+
 **Play it:** <https://cb-sigma.github.io/blood-in-blood-out/>
 
 ![A police raid in the middle of a run](shots/raid.png)
@@ -34,6 +36,11 @@ Machete, shotgun, tommy gun, padlock in a sock, pruno bombs, dumbbell, and La Ch
 ## Play
 
 Open `index.html`. It is one file and needs no server.
+
+## Player count
+
+The live page counts runs and players by downloading two small files from the `counter` release, whose
+download totals GitHub keeps. Nothing about the player is sent. Deleting that release resets the count.
 
 ## Build
 
