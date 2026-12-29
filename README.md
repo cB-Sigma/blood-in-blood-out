@@ -46,5 +46,5 @@ node scripts/build.mjs
 node scripts/pace.mjs build/game.wasm   # bots of different skill, and how long they survive
 ```
 
-The earlier turn-based version is on `main`. This is an unofficial fan tribute. It is not affiliated
+The earlier turn-based version is at commit `61c88cb`. This is an unofficial fan tribute. It is not affiliated
 with the film's makers or with the makers of Blood.
