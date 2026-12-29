@@ -25,6 +25,10 @@ const Sound = (() => {
     kill(n) { if (!c) return; const t = c.currentTime; tone(220 * 2 ** (UP[Math.min(n, 60) % 11] / 12 + Math.min(n / 11 | 0, 2)), t, .14, .22, 'triangle'); hiss(t, .09, .5, 900, .6); tone(180, t, .08, .4, 'square', 50); },
     dash() { c && hiss(c.currentTime, .12, .3, 2600, .8); }, blast() { if (!c) return; const t = c.currentTime; hiss(t, .4, 1, 300, .4); tone(120, t, .4, .8, 'sine', 28); },
     hurt() { if (!c) return; tone(240, c.currentTime, .25, .5, 'sawtooth', 60); }, gift() { if (!c) return; [0, 4, 7, 12].forEach((n, i) => tone(440 * 2 ** (n / 12), c.currentTime + i * .05, .15, .2, 'triangle')); },
+    slash() { if (!c) return; const t = c.currentTime; hiss(t, .1, .5, 5200, 2.5); tone(1900, t, .07, .06, 'sawtooth', 700); }, stab() { c && hiss(c.currentTime, .06, .18, 3800, 3); },
+    horn() { if (!c) return; [[392, 0], [392, .1], [392, .2], [523, .3], [659, .52], [392, .72], [392, .82], [392, .92], [523, 1.02], [659, 1.24]].forEach(([f, d]) => { tone(f, c.currentTime + d, .11, .2, 'square', f); tone(f * 1.26, c.currentTime + d, .11, .12, 'square', f * 1.26); }); },
+    siren() { if (!c) return; for (let i = 0; i < 5; i++) { tone(620, c.currentTime + i * .6, .3, .14, 'sawtooth', 1050); tone(1050, c.currentTime + i * .6 + .3, .3, .14, 'sawtooth', 620); } }, zap() { if (!c) return; hiss(c.currentTime, .18, .8, 1200, .6); tone(900, c.currentTime, .16, .3, 'sawtooth', 90); },
+    bells() { if (!c) return; for (let i = 0; i < 28; i++) tone(523 * 2 ** ([0, 4, 7, 12, 7, 4, 9, 5][i % 8] / 12), c.currentTime + i * .24, .3, .13, 'triangle'); }, power() { c && tone(200, c.currentTime, .9, .5, 'sawtooth', 25); },
     die() { if (!c) return; tone(300, c.currentTime, 1.1, .6, 'sawtooth', 30); hiss(c.currentTime, .7, .6, 400, .5); },
   };
 })();

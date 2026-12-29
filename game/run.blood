@@ -7,8 +7,10 @@ pub fn W() -> f64 { 1800.0 }
 pub fn H() -> f64 { 1200.0 }
 priv fn DT() -> f64 { 1.0 / 60.0 }
 
-@derive(Copy, Eq) pub enum Kind { Aspirin, Tick, Heparin, Citrate, Dabi, Skeeter, Warfarin, Hirudo }
-@derive(Copy, Eq) pub enum Crew { Clot, Rhesus, Cap, Marrow }
+@derive(Copy, Eq) pub enum Kind { Aspirin, Tick, Heparin, Citrate, Dabi, Skeeter, Warfarin, Hirudo, Inmate, Lifter, Cop }
+@derive(Copy, Eq) pub enum Crew { Clot, Rhesus, Cap, Marrow, Popeye }
+/// Things nobody warned you about.
+@derive(Copy, Eq) pub enum Twist { Quiet, Lowrider, Blackout, Raid, March, Muertos, Jailbreak }
 
 @derive(Copy) pub struct Foe {
     pub kind: Kind
@@ -21,13 +23,15 @@ priv fn DT() -> f64 { 1.0 / 60.0 }
     /// Counts down while the foe is only a shadow on the floor.
     pub arriving: f64 = 0.7
     pub clock: f64
-    /// 0 walks, 1 winds up, 2 lunges.
+    /// 0 walks, 1 winds up, 2 lunges, 3 is still on the bench.
     pub mood: u64 = 0
     pub hit_by: u64 = 0
 }
 @derive(Copy) pub struct Shot { pub x: f64, pub y: f64, pub vx: f64, pub vy: f64, pub life: f64 }
 @derive(Copy) pub struct Gift { pub crew: Crew, pub x: f64, pub y: f64, pub life: f64 }
-/// kind: 1 kill, 2 blast, 3 hurt, 4 dash, 5 gift, 6 new wave, 7 boss dead, 8 dead, 9 boss hit, 10 shield broke, 11 shot
+/// A searchlight across the whole arena: a row or a column. It warns, then it fires.
+@derive(Copy) pub struct Beam { pub row: bool, pub at: f64, pub clock: f64 }
+/// kind: 12 twist, 13 second wind, 14 beam fires, 17 baton, 18 cell door, 19 off the bench, 15 Popeye sold you out, 16 car hits; and 1 kill, 2 blast, 3 hurt, 4 dash, 5 gift, 6 new wave, 7 boss dead, 8 dead, 9 boss hit, 10 shield broke, 11 shot
 @derive(Copy) pub struct Event { pub kind: u64, pub x: f64, pub y: f64, pub n: f64 }
 
 pub struct Run {
@@ -56,6 +60,18 @@ pub struct Run {
     pub orbit_y: f64 = 0.0
     pub quick: f64 = 0.0
     pub dead: bool = false
+    /// He loses the leg once, and keeps going.
+    pub leg: bool = false
+    pub twist: Twist = .Quiet
+    pub last: Twist = .Quiet
+    pub twist_left: f64 = 0.0
+    pub twist_in: f64 = 11.0
+    pub tick_in: f64 = 0.0
+    pub car_x: f64 = 0.0
+    pub car_y: f64 = 0.0
+    pub car_v: f64 = 0.0
+    pub car_wait: f64 = 0.0
+    pub beams: Vec<Beam>
     pub foes: Vec<Foe>
     pub shots: Vec<Shot>
     pub gifts: Vec<Gift>
@@ -64,7 +80,7 @@ pub struct Run {
 
 pub struct Input { pub mx: f64, pub my: f64, pub ax: f64, pub ay: f64, pub dash: bool }
 
-pub fn start(seed: u64) -> Run { Run { rng: seed * 2 + 1, foes: [], shots: [], gifts: [], events: [] } }
+pub fn start(seed: u64) -> Run { Run { rng: seed * 2 + 1, foes: [], shots: [], gifts: [], events: [], beams: [] } }
 
 @overflow(wrap)
 priv fn roll(mut g: Run) -> u64 {
@@ -83,13 +99,13 @@ pub fn is_boss(k: Kind) -> bool { k is .Warfarin | .Hirudo }
 pub fn boss_hp(wave: u64) -> i64 { 6 + wave.to_i64() }
 pub fn chamber(g: Run) -> u64 { if g.wave == 0 { 0 } else { (g.wave - 1) / 4 % 4 } }
 
-priv fn body(k: Kind) -> f64 { match k { .Aspirin => 30.0, .Tick => 22.0, .Heparin => 34.0, .Citrate => 32.0, .Dabi => 30.0, .Skeeter => 24.0, .Warfarin => 80.0, .Hirudo => 84.0 } }
-priv fn worth(k: Kind) -> u64 { match k { .Aspirin => 10, .Tick => 5, .Heparin => 25, .Citrate => 30, .Dabi => 20, .Skeeter => 15, .Warfarin | .Hirudo => 500 } }
+priv fn body(k: Kind) -> f64 { match k { .Aspirin => 30.0, .Tick => 22.0, .Heparin => 34.0, .Citrate => 32.0, .Dabi => 30.0, .Skeeter => 24.0, .Warfarin => 80.0, .Hirudo => 84.0, .Inmate => 30.0, .Lifter => 48.0, .Cop => 34.0 } }
+priv fn worth(k: Kind) -> u64 { match k { .Aspirin => 10, .Tick => 5, .Heparin => 25, .Citrate => 30, .Dabi => 20, .Skeeter => 15, .Inmate => 15, .Lifter => 60, .Cop => 40, .Warfarin | .Hirudo => 500 } }
 
 priv fn spawn(mut g: Run, kind: Kind, x: f64, y: f64) {
     if g.foes.len() >= 90 { return }
     let clock = 0.8 + frac(mut g) * 1.5
-    g.foes.push(Foe { kind, x, y, r: body(kind), clock, hp: if is_boss(kind) { boss_hp(g.wave) } else { 1 } })
+    g.foes.push(Foe { kind, x, y, r: body(kind), clock, hp: match kind { .Warfarin | .Hirudo => boss_hp(g.wave), .Lifter => 3, .Cop => 2, _ => 1 } })
 }
 /// Somewhere in the arena, but never on top of the player.
 priv fn spawn_far(mut g: Run, kind: Kind) {
@@ -119,6 +135,7 @@ priv fn direct(mut g: Run) {
         g.wave_left = 13.0
         say(mut g, 6, g.x, g.y, g.wave.to_f64())
         if g.wave % 4 == 0 { spawn_far(mut g, if g.wave % 8 == 4 { .Warfarin } else { .Hirudo }) }
+        if g.wave >= 3 { benches(mut g) }
         let burst = 7 + std.num.min(g.wave, 9)
         for _i in 0..burst { let k = pick_kind(mut g); spawn_far(mut g, k) }
     }
@@ -128,6 +145,20 @@ priv fn direct(mut g: Run) {
         g.spawn_in = std.num.max(0.95 - g.wave.to_f64() * 0.045, 0.32)
         let k = pick_kind(mut g)
         spawn_far(mut g, k)
+    }
+}
+
+/// Lifters start on a bench against the side walls and mind their own business. For a while.
+priv fn benches(mut g: Run) {
+    let n: u64 = if g.wave >= 6 { 2 } else { 1 }
+    for _i in 0..n {
+        let x = if roll(mut g) % 2 == 0 { 90.0 } else { W() - 90.0 }
+        let y = 220.0 + (roll(mut g) % 4).to_f64() * 250.0
+        let free = true
+        for f in g.foes { if len(f.x - x, f.y - y) < 150.0 { free = false } }
+        if !free || g.foes.len() >= 90 { continue }
+        let clock = 5.0 + frac(mut g) * 4.0
+        g.foes.push(Foe { kind: .Lifter, x, y, r: body(.Lifter), clock, hp: 3, mood: 3 })
     }
 }
 
@@ -147,15 +178,17 @@ priv fn kill(mut g: Run, f: Foe) {
     if f.kind is .Dabi { g.shots.push(Shot { x: f.x, y: f.y, vx: 0.0, vy: 0.0, life: -0.12 }) }
     // Your crew shows up on its own: every boss, and every 22nd kill.
     if is_boss(f.kind) || g.kills % 30 == 0 {
-        let crew: Crew = match roll(mut g) % 4 { 0 => .Clot, 1 => .Rhesus, 2 => .Cap, _ => .Marrow }
+        let n = roll(mut g) % 9
+        // Popeye never shows up first, and never from a boss.
+        let crew: Crew = if n == 8 && g.wave > 2 && !is_boss(f.kind) { .Popeye } else if n % 4 == 0 { .Clot } else if n % 4 == 1 { .Rhesus } else if n % 4 == 2 { .Cap } else { .Marrow }
         g.gifts.push(Gift { crew, x: f.x, y: f.y, life: 9.0 })
     }
 }
-pub fn kind_id(k: Kind) -> u64 { match k { .Aspirin => 0, .Tick => 1, .Heparin => 2, .Citrate => 3, .Dabi => 4, .Skeeter => 5, .Warfarin => 6, .Hirudo => 7 } }
-pub fn crew_id(c: Crew) -> u64 { match c { .Clot => 0, .Rhesus => 1, .Cap => 2, .Marrow => 3 } }
+pub fn kind_id(k: Kind) -> u64 { match k { .Aspirin => 0, .Tick => 1, .Heparin => 2, .Citrate => 3, .Dabi => 4, .Skeeter => 5, .Warfarin => 6, .Hirudo => 7, .Inmate => 8, .Lifter => 9, .Cop => 10 } }
+pub fn crew_id(c: Crew) -> u64 { match c { .Clot => 0, .Rhesus => 1, .Cap => 2, .Marrow => 3, .Popeye => 4 } }
 
 priv fn hurt(mut g: Run, amount: f64) {
-    if g.safe > 0.0 || g.dash > 0.0 || g.dead { return }
+    if g.twist is .Muertos || g.safe > 0.0 || g.dash > 0.0 || g.dead { return }
     g.safe = 0.8
     if g.shield > 0 { g.shield -= 1; say(mut g, 10, g.x, g.y, 0.0); return }
     g.blood -= amount * (0.7 + g.wave.to_f64() * 0.11)
@@ -214,7 +247,7 @@ pub fn Run.step(mut g: Run, in_: Input) {
         let (dx, dy) = aim(g, in_.ax, in_.ay)
         if dx != 0.0 || dy != 0.0 {
             g.dash = 0.15
-            g.dash_wait = if g.quick > 0.0 { 0.2 } else { 0.5 }
+            g.dash_wait = if g.twist is .Muertos { 0.04 } else if g.quick > 0.0 { 0.2 } else { 0.5 }
             g.dash_id += 1
             g.vx = dx * 2500.0
             g.vy = dy * 2500.0
@@ -240,7 +273,9 @@ pub fn Run.step(mut g: Run, in_: Input) {
     g.orbit_y = g.orbit_x * s + g.orbit_y * c
     g.orbit_x = ox
 
+    twists(mut g, dt)
     foes_act(mut g, dt)
+    batons(mut g)
     strike(mut g)
     shots_fly(mut g, dt)
 
@@ -258,13 +293,168 @@ pub fn Run.step(mut g: Run, in_: Input) {
             .Clot => g.shield = std.num.min(g.shield + 2, 4),
             .Rhesus => g.rhesus = 12.0,
             .Cap => g.quick = 9.0,
+            .Popeye => sell_out(mut g),
             .Marrow => { g.blood = 100.0; blast(mut g, g.x, g.y, 430.0) },
         }
     }
 
     // Blood out.
-    g.blood -= (3.5 + g.wave.to_f64() * 0.95) * dt
+    if !(g.twist is .Muertos) { g.blood -= (3.5 + g.wave.to_f64() * 0.95) * dt }
+    if g.blood <= 0.0 && !g.leg && g.wave >= 3 {
+        g.leg = true
+        g.blood = 50.0
+        g.safe = 2.0
+        say(mut g, 13, g.x, g.y, 0.0)
+        blast(mut g, g.x, g.y, 420.0)
+    }
     if g.blood <= 0.0 { g.blood = 0.0; g.dead = true; say(mut g, 8, g.x, g.y, 0.0) }
+}
+
+/// He looked like crew. He opens the gate instead. It never kills you outright.
+priv fn sell_out(mut g: Run) {
+    say(mut g, 15, g.x, g.y, 0.0)
+    g.blood = std.num.max(g.blood - 20.0, std.num.min(g.blood, 12.0))
+    let ux: f64 = 1.0
+    let uy: f64 = 0.0
+    for _i in 0..12 {
+        let k = if g.wave >= 5 && roll(mut g) % 3 == 0 { Kind.Heparin } else { Kind.Aspirin }
+        spawn(mut g, k, keep(g.x + ux * 330.0, 40.0, W() - 40.0), keep(g.y + uy * 330.0, 40.0, H() - 40.0))
+        let nx = ux * 0.8660254 - uy * 0.5
+        uy = ux * 0.5 + uy * 0.8660254
+        ux = nx
+    }
+}
+
+pub fn twist_id(t: Twist) -> u64 { match t { .Quiet => 0, .Lowrider => 1, .Blackout => 2, .Raid => 3, .March => 4, .Muertos => 5, .Jailbreak => 6 } }
+
+pub fn begin_twist(mut g: Run, t: Twist) {
+    g.twist = t
+    g.last = t
+    g.tick_in = 0.0
+    say(mut g, 12, g.x, g.y, twist_id(t).to_f64())
+    match t {
+        .Quiet => (),
+        .Lowrider => { g.twist_left = 7.0; aim_car(mut g) },
+        .Blackout => { g.twist_left = 8.0; for _i in 0..3 { spawn_far(mut g, .Tick) } },
+        .Raid => {
+            g.twist_left = 8.0
+            for i in 0..5 { spawn(mut g, .Cop, 300.0 + i.to_f64() * 300.0, if i % 2 == 0 { 50.0 } else { H() - 50.0 }) }
+        },
+        // The alarm goes first. The doors open once it has rung.
+        .Jailbreak => { g.twist_left = 4.6; g.tick_in = 1.4 },
+        .Muertos => g.twist_left = 7.0,
+        .March => {
+            g.twist_left = 3.0
+            let top = g.y > H() / 2.0
+            for row in 0..2 { for i in 0..11 {
+                let y = if top { 60.0 + row.to_f64() * 80.0 } else { H() - 60.0 - row.to_f64() * 80.0 }
+                spawn(mut g, .Aspirin, 200.0 + i.to_f64() * 140.0, y)
+            } }
+        },
+    }
+}
+
+/// Lines the car up with wherever you are standing. It honks first.
+priv fn aim_car(mut g: Run) {
+    let right = roll(mut g) % 2 == 0
+    g.car_wait = 1.0
+    g.car_x = if right { -260.0 } else { W() + 260.0 }
+    g.car_v = if right { 1500.0 } else { -1500.0 }
+    g.car_y = keep(g.y, 110.0, H() - 110.0)
+}
+
+priv fn twists(mut g: Run, dt: f64) {
+    if g.twist is .Quiet {
+        g.twist_in -= dt
+        if g.twist_in > 0.0 { return }
+        for f in g.foes { if is_boss(f.kind) { return } }
+        g.twist_in = 13.0 + frac(mut g) * 7.0
+        let n = roll(mut g) % (if g.wave > 4 { 7 } else { 5 })
+        let t: Twist = if n == 0 { .Lowrider } else if n == 1 { .Blackout } else if n == 2 { .Raid } else if n == 3 { .March } else if n == 4 { .Muertos } else { .Jailbreak }
+        begin_twist(mut g, if t != g.last { t } else if t is .Lowrider { .March } else { .Lowrider })
+        return
+    }
+    g.twist_left -= dt
+    if g.twist is .Lowrider {
+        if g.car_wait > 0.0 { g.car_wait -= dt } else {
+            g.car_x += g.car_v * dt
+            run_over(mut g)
+            if g.car_x < -300.0 || g.car_x > W() + 300.0 { if g.twist_left > 1.0 { aim_car(mut g) } else { g.twist_left = 0.0 } }
+        }
+        // The twist lasts until the car has left.
+        if g.twist_left <= 0.0 && g.car_x > -300.0 && g.car_x < W() + 300.0 { g.twist_left = 0.01 }
+    }
+    if g.twist is .Raid {
+        g.tick_in -= dt
+        if g.tick_in <= 0.0 && g.twist_left > 1.0 {
+            g.tick_in = 0.75
+            let row = roll(mut g) % 2 == 0
+            g.beams.push(Beam { row, at: if row { g.y } else { g.x }, clock: 0.85 })
+        }
+    }
+    if g.twist is .Jailbreak {
+        g.tick_in -= dt
+        if g.tick_in <= 0.0 && g.twist_left > 0.4 {
+            g.tick_in = 0.32
+            let door = roll(mut g) % 7
+            let top = roll(mut g) % 2 == 0
+            let y = if top { 44.0 } else { H() - 44.0 }
+            say(mut g, 18, door_x(door), if top { 0.0 } else { H() }, door.to_f64())
+            for i in 0..3 {
+                spawn(mut g, .Inmate, door_x(door) + (i.to_f64() - 1.0) * 58.0, y)
+                if g.foes.len() > 0 { let at = g.foes.len() - 1; g.foes[at].arriving = 0.3 }
+            }
+        }
+    }
+    let kept: Vec<Beam> = []
+    let fired: Vec<Beam> = []
+    for b in g.beams { let n = b; n.clock -= dt; if n.clock > 0.0 { kept.push(n) } else { fired.push(n) } }
+    g.beams = kept
+    for b in fired { fire(mut g, b) }
+    if g.twist_left <= 0.0 { g.twist = .Quiet; g.beams.clear() }
+}
+
+/// The White Cells do not care whose side anybody is on.
+priv fn fire(mut g: Run, b: Beam) {
+    say(mut g, 14, if b.row { -1.0 } else { b.at }, if b.row { b.at } else { -1.0 }, 0.0)
+    sweep(mut g) { f => std.f64.abs((if b.row { f.y } else { f.x }) - b.at) < 48.0 + f.r }
+    if std.f64.abs((if b.row { g.y } else { g.x }) - b.at) < 66.0 { hurt(mut g, 13.0) }
+}
+
+/// Seven cells on each of the long walls.
+pub fn door_x(i: u64) -> f64 { 150.0 + i.to_f64() * 250.0 }
+
+/// Batons land on whoever is closest, gang or not.
+priv fn batons(mut g: Run) {
+    for i in 0..g.foes.len() {
+        if i >= g.foes.len() { break }
+        let cop = g.foes[i]
+        if !(cop.kind is .Cop) || cop.arriving > 0.0 || cop.clock > 0.0 { continue }
+        for j in 0..g.foes.len() {
+            let f = g.foes[j]
+            if f.kind is .Cop || is_boss(f.kind) || f.arriving > 0.0 || len(f.x - cop.x, f.y - cop.y) > f.r + 62.0 { continue }
+            g.foes[i].clock = 0.7
+            say(mut g, 17, f.x, f.y, kind_id(f.kind).to_f64())
+            if f.hp > 1 { g.foes[j].hp -= 1 } else { let _ = g.foes.remove(j) ?? f }
+            break
+        }
+    }
+}
+
+priv fn run_over(mut g: Run) {
+    let cx = g.car_x
+    let cy = g.car_y
+    sweep(mut g) { f => std.f64.abs(f.x - cx) < 190.0 + f.r && std.f64.abs(f.y - cy) < 72.0 + f.r }
+    if std.f64.abs(g.x - cx) < 200.0 && std.f64.abs(g.y - cy) < 88.0 && g.safe <= 0.0 && g.dash <= 0.0 { say(mut g, 16, g.x, g.y, 0.0); hurt(mut g, 18.0) }
+}
+
+/// Kills every small foe that `caught` picks. Bosses shrug it off.
+priv fn sweep(mut g: Run, caught: Foe -> bool from { caught }) {
+    let left: Vec<Foe> = []
+    let gone: Vec<Foe> = []
+    for f in g.foes { if f.arriving <= 0.0 && !is_boss(f.kind) && caught(f) { gone.push(f) } else { left.push(f) } }
+    g.foes = left
+    for f in gone { kill(mut g, f) }
 }
 
 priv fn foes_act(mut g: Run, dt: f64) {
@@ -279,7 +469,7 @@ priv fn foes_act(mut g: Run, dt: f64) {
         let ux = dx / d
         let uy = dy / d
         f.clock -= dt
-        let speed: f64 = match f.kind { .Aspirin => 170.0, .Tick => 250.0, .Heparin => 130.0, .Citrate => 120.0, .Dabi => 150.0, .Skeeter => 300.0, .Warfarin => 110.0, .Hirudo => 95.0 }
+        let speed: f64 = match f.kind { .Aspirin => 170.0, .Tick => 250.0, .Heparin => 130.0, .Citrate => 120.0, .Dabi => 150.0, .Skeeter => 300.0, .Warfarin => 110.0, .Hirudo => 95.0, .Inmate => 215.0, .Lifter => 165.0, .Cop => 235.0 }
         let wx = ux * speed * pace
         let wy = uy * speed * pace
         match f.kind {
@@ -311,6 +501,11 @@ priv fn foes_act(mut g: Run, dt: f64) {
                 for k in 0..3 { born.push((.Tick, f.x + (k.to_f64() - 1.0) * 70.0, f.y + 90.0)) }
                 ring(mut g, f.x, f.y)
             },
+            .Lifter => if f.mood == 3 {
+                wx = 0.0
+                wy = 0.0
+                if f.clock <= 0.0 || d < 260.0 || f.hp < 3 { f.mood = 0; say(mut g, 19, f.x, f.y, 0.0) }
+            },
             _ => (),
         }
         let lunging = f.mood == 2 && f.kind is .Heparin | .Warfarin
@@ -327,7 +522,7 @@ priv fn foes_act(mut g: Run, dt: f64) {
         f.x = keep(f.x + f.vx * dt, f.r, W() - f.r)
         f.y = keep(f.y + f.vy * dt, f.r, H() - f.r)
         g.foes[i] = f
-        if len(g.x - f.x, g.y - f.y) < f.r + 20.0 { hurt(mut g, if is_boss(f.kind) { 24.0 } else if f.kind is .Tick { 8.0 } else { 14.0 }) }
+        if f.mood != 3 && len(g.x - f.x, g.y - f.y) < f.r + 20.0 { hurt(mut g, if is_boss(f.kind) { 24.0 } else if f.mood == 3 { 0.0 } else if f.kind is .Lifter { 20.0 } else if f.kind is .Tick { 8.0 } else { 14.0 }) }
     }
     for b in born { spawn(mut g, b.0, keep(b.1, 40.0, W() - 40.0), keep(b.2, 40.0, H() - 40.0)) }
 }
@@ -356,7 +551,8 @@ priv fn strike(mut g: Run) {
         let n = f
         if f.arriving <= 0.0 {
             let dashed = g.dash > 0.0 && f.hit_by != g.dash_id && len(f.x - g.x, f.y - g.y) < f.r + 48.0
-            let punched = g.rhesus > 0.0 && !is_boss(f.kind) && len(f.x - rx, f.y - ry) < f.r + 42.0
+            let frenzy = g.twist is .Muertos && !is_boss(f.kind) && len(f.x - g.x, f.y - g.y) < f.r + 44.0
+            let punched = frenzy || g.rhesus > 0.0 && !is_boss(f.kind) && len(f.x - rx, f.y - ry) < f.r + 42.0
             if dashed || punched { n.hp -= 1; n.hit_by = g.dash_id; if n.hp > 0 { chips.push(n) } }
         }
         if n.hp <= 0 { gone.push(n) } else { left.push(n) }

@@ -1,17 +1,24 @@
 # Blood In Blood Out
 
-A fast arcade game for the browser. You are bleeding out, always. Dash through enemies to kill them
-and put blood back in. Stop killing and you die.
+A fast arcade game for the browser, and a love letter to the 1993 film. You are Miklo Plasma, bleeding
+out from the first second. Cut through the other gangs to put blood back in. Stop, and you die.
 
-![Playing on desktop](shots/desktop-play.png)
+![A police raid in the middle of a run](shots/raid.png)
 
-- **Mouse:** move the pointer to steer, click to dash.
-- **Keyboard:** WASD or arrows to move, Space to dash.
-- **Touch:** drag to move, tap to dash.
+- **Mouse:** move the pointer to steer, click to slash.
+- **Keyboard:** WASD or arrows to move, Space to slash.
+- **Touch:** drag to move, tap to slash.
 
-A dash that hits comes straight back, so good runs never stop moving. Every five kills in a row raise
-the multiplier. Every fourth wave brings a boss, and your crew drops in to help: Clot shields you,
-Rhesus circles you swinging, Cap speeds you up, Old Marrow fills you and clears the room.
+A slash that lands comes straight back, so good runs never stop moving.
+
+## Who is in here
+
+Miklo Plasma, Paco White Cell, Cruz Carmine, Montana Marrow, Magic Rhesus, Chuey Capillary and
+Geronimo Clot. Against you: Tres Puntos, the Aryan Vanguard, Spider, Big Al, Red Ryder, and one friend
+you should not trust.
+
+You fight through East Los, San Quentin, the tier and the river wall. Every 13 to 20 seconds something
+goes wrong: a lowrider, a blackout, a police raid, a gang march, a jailbreak or Día de los Muertos.
 
 ## Play
 
@@ -19,9 +26,8 @@ Open `index.html`. It is one file and needs no server.
 
 ## Build
 
-The whole simulation is written in [Blood](https://github.com/anomalyco/blood) and compiled to
-WebAssembly. JavaScript draws it and makes the sound. You need Blood 0.0.26, Clang with `wasm-ld`,
-and Node.
+The simulation is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly.
+JavaScript draws it and makes the sound. You need Blood 0.0.26, Clang with `wasm-ld`, and Node.
 
 ```sh
 blood test
@@ -29,5 +35,5 @@ node scripts/build.mjs
 node scripts/pace.mjs build/game.wasm   # bots of different skill, and how long they survive
 ```
 
-The earlier turn-based version is on `main`. A fan tribute to the 1993 film, not affiliated with its
-makers or with the makers of Blood.
+The earlier turn-based version is on `main`. This is an unofficial fan tribute. It is not affiliated
+with the film's makers or with the makers of Blood.

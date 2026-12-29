@@ -4,5 +4,5 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..'), read = f => re
 mkdirSync(join(root, 'build'), { recursive: true });
 execFileSync('blood', ['build', 'bibo.api', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'build/game.wasm'], { cwd: root, stdio: 'inherit' });
 const wasm = readFileSync(join(root, 'build/game.wasm'));
-const js = [`const WASM = '${wasm.toString('base64')}';`, ...['core', 'art', 'sound', 'app'].map(f => read(`web/${f}.js`).replaceAll('export ', ''))].join('\n');
+const js = [`const WASM = '${wasm.toString('base64')}';`, ...['core', 'art', 'talk', 'sound', 'app'].map(f => read(`web/${f}.js`).replaceAll('export ', ''))].join('\n');
 writeFileSync(join(root, 'index.html'), read('web/page.html').replace('/*SCRIPT*/', () => js)); console.log(`index.html written, engine is ${(wasm.length / 1024).toFixed(0)} KB`);
