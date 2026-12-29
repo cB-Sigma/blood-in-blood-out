@@ -1,0 +1,23 @@
+# Creates the release that the game uses to count runs and players.
+# Runs only when someone presses "Run workflow". Safe to press twice: it never replaces an existing counter.
+name: Create play counter
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  counter:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release if it is not there yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view counter >/dev/null 2>&1; then
+            echo "The counter already exists. Nothing to do."
+            exit 0
+          fi
+          echo "one download = one run" > play.txt
+          echo "one download = one new player" > player.txt
+          gh release create counter play.txt player.txt --title "Play counter" \
+            --notes "Counts runs and players. Deleting this release resets the numbers."
