@@ -66,7 +66,7 @@ pub struct Run {
     pub dash_id: u64 = 0
     /// Whether the current dash has touched anybody.
     pub landed: bool = true
-    /// Tapped without steering: a weak stab, a fifth of the blood and no quick follow-up.
+    /// Tapped without steering: a weak stab, no blood back, no cover and no quick follow-up.
     pub blind: bool = false
     pub safe: f64 = 1.0
     pub shield: u64 = 0
@@ -161,7 +161,7 @@ priv fn direct(mut g: Run) {
     g.wave_left -= DT()
     if g.wave_left <= 0.0 && !boss_up {
         g.wave += 1
-        g.wave_left = 13.0
+        g.wave_left = 11.0
         say(mut g, 6, g.x, g.y, g.wave.to_f64())
         if g.wave % 4 == 0 { spawn_far(mut g, if g.wave % 8 == 4 { .Warfarin } else { .Hirudo }) }
         if g.wave >= 3 { benches(mut g) }
@@ -194,7 +194,10 @@ priv fn benches(mut g: Run) {
 pub fn multiplier(g: Run) -> u64 { 1 + std.num.min(g.combo / 5, 9) }
 
 /// Blood per kill. Thins out as the waves climb.
-pub fn refill(g: Run) -> f64 { std.num.max(8.5 - g.wave.to_f64() * 0.6, 1.8) }
+pub fn refill(g: Run) -> f64 { std.num.max(7.5 - g.wave.to_f64() * 0.55, 1.6) }
+
+/// A clean streak feeds you. A miss, a stab or a shield starts it over.
+pub fn streak(g: Run) -> f64 { 0.45 + multiplier(g).to_f64() * 0.16 }
 
 priv fn kill(mut g: Run, f: Foe) {
     g.kills += 1
@@ -202,18 +205,18 @@ priv fn kill(mut g: Run, f: Foe) {
     g.best_combo = std.num.max(g.best_combo, g.combo)
     g.combo_left = 2.4
     g.score += worth(f.kind) * multiplier(g)
-    g.blood = std.num.min(g.blood + (if is_boss(f.kind) { 45.0 } else { refill(g) * (if g.far { 0.5 } else if g.blind { 0.2 } else { 1.0 }) * (if f.kind is .Tick { 0.4 } else { 1.0 }) }), 100.0)
+    g.blood = std.num.min(g.blood + (if is_boss(f.kind) { 45.0 } else { refill(g) * streak(g) * (if g.far { 0.5 } else if g.blind { 0.0 } else { 1.0 }) * (if f.kind is .Tick { 0.4 } else { 1.0 }) }), 100.0)
     say(mut g, if is_boss(f.kind) { 7 } else { 1 }, f.x, f.y, kind_id(f.kind).to_f64())
     if f.kind is .Dabi { g.shots.push(Shot { x: f.x, y: f.y, vx: 0.0, vy: 0.0, life: -0.5 }) }
     // Guns do half the healing: the good blood is up close.
     let armed = f.kind is .Gunner && roll(mut g) % 3 == 0
     if (g.kills >= g.crate_at || armed) && g.crates.len() < 3 {
-        g.crate_at = g.kills + 20
+        g.crate_at = g.kills + 30
         let w = random_weapon(mut g)
         g.crates.push(Crate { weapon: w, x: keep(f.x, 60.0, W() - 60.0), y: keep(f.y, 60.0, H() - 60.0), life: 11.0 })
     }
     // Your crew shows up on its own: every boss, and every 22nd kill.
-    if is_boss(f.kind) || g.kills % 30 == 0 {
+    if is_boss(f.kind) || g.kills % 38 == 0 {
         let n = roll(mut g) % 9
         // Popeye never shows up first, and never from a boss.
         let crew: Crew = if n == 8 && g.wave > 2 && !is_boss(f.kind) { .Popeye } else if n % 4 == 0 { .Clot } else if n % 4 == 1 { .Rhesus } else if n % 4 == 2 { .Cap } else { .Marrow }
@@ -382,8 +385,8 @@ priv fn fly(mut g: Run, s: Slug, dt: f64) {
 }
 
 priv fn hurt(mut g: Run, amount: f64) {
-    if g.twist is .Muertos || g.safe > 0.0 || g.dash > 0.0 || g.dead { return }
-    g.safe = 0.8
+    if g.twist is .Muertos || g.safe > 0.0 || (g.dash > 0.0 && !g.blind) || g.dead { return }
+    g.safe = 0.55
     if g.shield > 0 { g.shield -= 1; say(mut g, 10, g.x, g.y, 0.0); return }
     g.blood -= amount * (0.7 + g.wave.to_f64() * 0.11)
     g.combo = 0
@@ -445,6 +448,8 @@ pub fn Run.step(mut g: Run, in_: Input) {
             g.dash_wait = if g.twist is .Muertos { 0.04 } else if g.quick > 0.0 { 0.2 } else { 0.5 }
             g.dash_id += 1
             g.landed = false
+            // Every slash tears your own cuts a little. One man per slash barely pays; two or three do.
+            if !(g.twist is .Muertos) { g.blood -= 1.0 + g.wave.to_f64() * 0.2 }
             g.blind = len(in_.ax, in_.ay) < 0.01
             g.vx = dx * 2500.0
             g.vy = dy * 2500.0
@@ -455,7 +460,7 @@ pub fn Run.step(mut g: Run, in_: Input) {
         g.dash -= dt
         if g.dash <= 0.0 { g.vx = g.vx * 0.22; g.vy = g.vy * 0.22; g.safe = std.num.max(g.safe, 0.05)
             // Swinging at nothing opens your own cuts.
-            if !g.landed && !(g.twist is .Muertos) { g.blood -= 2.5 + g.wave.to_f64() * 0.25; g.dash_wait = std.num.max(g.dash_wait, 0.5); say(mut g, 26, g.x, g.y, 0.0) }
+            if !g.landed && !(g.twist is .Muertos) { g.blood -= 2.5 + g.wave.to_f64() * 0.25; g.dash_wait = std.num.max(g.dash_wait, 0.5); g.combo = 0; say(mut g, 26, g.x, g.y, 0.0) }
         }
     } else {
         let m = std.num.max(len(in_.mx, in_.my), 1.0)
@@ -492,16 +497,16 @@ pub fn Run.step(mut g: Run, in_: Input) {
     for gift in took {
         say(mut g, 5, gift.x, gift.y, crew_id(gift.crew).to_f64())
         match gift.crew {
-            .Clot => g.shield = std.num.min(g.shield + 2, 4),
-            .Rhesus => g.rhesus = 12.0,
+            .Clot => g.shield = std.num.min(g.shield + 1, 2),
+            .Rhesus => g.rhesus = 9.0,
             .Cap => g.quick = 9.0,
             .Popeye => sell_out(mut g),
-            .Marrow => { g.blood = 100.0; blast(mut g, g.x, g.y, 430.0) },
+            .Marrow => { g.blood = std.num.min(g.blood + 45.0, 100.0); blast(mut g, g.x, g.y, 430.0) },
         }
     }
 
     // Blood out.
-    if !(g.twist is .Muertos) { g.blood -= (3.5 + g.wave.to_f64() * 1.1) * dt }
+    if !(g.twist is .Muertos) { g.blood -= (4.5 + g.wave.to_f64() * 1.2) * dt }
     if g.blood <= 0.0 && !g.leg && g.wave >= 3 {
         g.leg = true
         g.blood = 50.0
@@ -660,7 +665,7 @@ priv fn sweep(mut g: Run, caught: Foe -> bool from { caught }) {
 }
 
 priv fn foes_act(mut g: Run, dt: f64) {
-    let pace = 1.0 + std.num.min(g.wave.to_f64() * 0.045, 0.75)
+    let pace = 1.1 + std.num.min(g.wave.to_f64() * 0.06, 0.9)
     let born: Vec<(Kind, f64, f64)> = []
     for i in 0..g.foes.len() {
         let f = g.foes[i]
@@ -788,13 +793,14 @@ priv fn strike(mut g: Run) {
     }
     g.foes = left
     // A hit gives the dash back, after a breath in which you can be stabbed.
-    if gone.len() + chips.len() > 0 { g.landed = true; if !g.blind { g.dash_wait = std.num.min(g.dash_wait, 0.24) } }
+    if gone.len() + chips.len() > 0 { g.landed = true; if !g.blind { g.dash_wait = std.num.min(g.dash_wait, 0.28) } }
     if clang {
         g.landed = true
         g.dash = 0.0
         g.vx = -g.vx * 0.4
         g.vy = -g.vy * 0.4
         g.dash_wait = 0.55
+        g.combo = 0
         g.blood -= 7.0 + g.wave.to_f64() * 0.5
         say(mut g, 25, g.x, g.y, 0.0)
     }

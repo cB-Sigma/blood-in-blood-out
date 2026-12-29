@@ -3,7 +3,7 @@
 const Tally = {
   repo: 'cB-Sigma/blood-in-blood-out', live: location.host === 'cb-sigma.github.io', text: '',
   hit(file) { fetch(`https://github.com/${this.repo}/releases/download/counter/${file}.txt`, { mode: 'no-cors', cache: 'no-store', keepalive: true }).catch(() => { }); },
-  run() { if (!this.live) return; this.hit('play'); try { if (!localStorage.getItem('bibo-player')) { this.hit('player'); localStorage.setItem('bibo-player', '1'); } } catch { } },
+  run() { if (!this.live) return; this.hit('play'); try { if (!localStorage.getItem('bibo-counted')) { this.hit('player'); localStorage.setItem('bibo-counted', '1'); } } catch { } },
   async load(show) {
     if (!this.live) return;
     try {

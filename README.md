@@ -15,7 +15,8 @@ out from the first second. Cut through the other gangs to put blood back in. Sto
 
 You are a glass drop, and the red inside is how much blood you have left. A slash that lands comes straight back, so good runs never stop moving.
 
-Mashing gets you killed: a miss costs blood, tapping without aiming barely hurts, pruno bombs burn you
+Mashing gets you killed: every slash costs a little blood, a miss costs more and breaks your streak, a long
+streak feeds you better, pruno bombs burn you
 too, and riot shields stop a blade head on. Go around, or wait for the swing.
 
 ## Who is in here
