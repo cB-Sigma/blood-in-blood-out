@@ -1,7 +1,9 @@
 # Blood In Blood Out
 
-A fast arcade game for the browser, and a love letter to the 1993 film. You are Miklo Plasma, bleeding
+A fast arcade game for the browser, and a love letter to the 1993 film. You are Miklo Sangre, bleeding
 out from the first second. Cut through the other gangs to put blood back in. Stop, and you die.
+
+**Play it:** <https://cb-sigma.github.io/blood-in-blood-out/>
 
 ![A police raid in the middle of a run](shots/raid.png)
 
@@ -9,11 +11,11 @@ out from the first second. Cut through the other gangs to put blood back in. Sto
 - **Keyboard:** WASD or arrows to move, Space to slash.
 - **Touch:** drag to move, tap to slash.
 
-A slash that lands comes straight back, so good runs never stop moving.
+You are a glass drop, and the red inside is how much blood you have left. A slash that lands comes straight back, so good runs never stop moving.
 
 ## Who is in here
 
-Miklo Plasma, Paco White Cell, Cruz Carmine, Montana Marrow, Magic Rhesus, Chuey Capillary and
+Miklo Sangre, Paco White Cell, Cruz Carmine, Montana Marrow, Magic Rhesus, Chuey Capillary and
 Geronimo Clot. Against you: Tres Puntos, the Aryan Vanguard, Spider, Big Al, Red Ryder, and one friend
 you should not trust.
 

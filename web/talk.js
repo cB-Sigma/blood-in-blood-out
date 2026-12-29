@@ -1,12 +1,12 @@
 // Who says what, and when. Two lines are short nods to the film, the rest are ours.
-const NAMES = { miklo: 'Miklo Plasma', paco: 'Paco White Cell', cruz: 'Cruz Carmine', montana: 'Montana Marrow', magic: 'Magic Rhesus', popeye: 'Popeye Sepsis', chuey: 'Chuey Capillary', geronimo: 'Geronimo Clot', boss0: 'Spider', boss1: 'Big Al', boss2: 'Popeye', boss3: 'Red Ryder', van: 'The Aryan Vanguard', abuela: 'Abuela', gunner: 'Vanguard gunman', puntos: 'Tres Puntos' };
+const NAMES = { miklo: 'Miklo Sangre', paco: 'Paco White Cell', cruz: 'Cruz Carmine', montana: 'Montana Marrow', magic: 'Magic Rhesus', popeye: 'Popeye Sepsis', chuey: 'Chuey Capillary', geronimo: 'Geronimo Clot', boss0: 'Spider', boss1: 'Big Al', boss2: 'Popeye', boss3: 'Red Ryder', van: 'The Aryan Vanguard', abuela: 'Abuela', gunner: 'Vanguard gunman', puntos: 'Tres Puntos' };
 const PLACES = ['East Los', 'San Quentin', 'The tier', 'The river wall'];
 const TALK = {
-  start: [['cruz', 'Vatos Locos forever, carnal!'], ['paco', 'Tres Puntos crossed the bridge. Handle it.'], ['cruz', 'They painted over our wall. Go paint them.'], ['miklo', 'So I look white. Watch what colour I bleed.']],
+  start: [['cruz', 'Vatos Locos forever, carnal!'], ['paco', 'Tres Puntos crossed the bridge. Handle it.'], ['cruz', 'They painted over our wall. Go paint them.'], ['miklo', 'Half from outside. Red all the way through.']],
   place1: [['montana', 'Welcome to San Quentin. In here, blood in, blood out.'], ['magic', 'The Vanguard runs this yard. Not for long.']],
   place2: [['montana', 'They own the kitchen. We own the hunger.'], ['magic', 'Tier is ours if you can hold it.']],
   place3: [['cruz', 'I saved you a spot on the wall, primo.'], ['miklo', 'Paint me standing.']],
-  boss0: [['boss0', 'Wrong side of the bridge, güero.']], boss1: [['boss1', 'You want in my kitchen, kid? Bring a knife.']], boss2: [['popeye', 'Nothing personal, ese. They paid better.']], boss3: [['boss3', 'You could have been one of us.'], ['boss3', 'Pale as me, and you picked them?']],
+  boss0: [['boss0', 'Wrong side of the bridge, half-blood.']], boss1: [['boss1', 'You want in my kitchen, kid? Bring a knife.']], boss2: [['popeye', 'Nothing personal, ese. They paid better.']], boss3: [['boss3', 'You could have been one of us.'], ['boss3', 'Half of you is ours, and you picked them?']],
   down0: [['paco', 'That is for the wall.'], ['cruz', 'Spider down! Órale!']], down1: [['montana', 'Blood in. You are La Onda now.']], down2: [['magic', 'Blood out, Popeye.']], down3: [['miklo', 'I was never one of you.']],
   gift0: [['geronimo', 'Behind me, carnal.']], gift1: [['magic', 'I got your back. And your sides.']], gift2: [['chuey', 'Ándale, ándale, move!']], gift3: [['montana', 'Take my blood. That is what it is for.']],
   sold: [['popeye', 'Hey Vanguard! He is right here!'], ['popeye', 'Sorry, ese. Business.']],
