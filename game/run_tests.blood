@@ -8,7 +8,7 @@ test "blood out: do nothing and you bleed to death" {
     assert g.dead
 }
 
-test "blood in: a dash kills, refills you and comes straight back" {
+test "blood in: a dash kills, refills you and comes back fast" {
     let g = bibo.run.start(1)
     g.wave = 1
     g.wave_left = 99.0
@@ -19,7 +19,7 @@ test "blood in: a dash kills, refills you and comes straight back" {
     for _i in 0..8 { g.step(still()) }
     assert g.kills >= 1
     assert g.blood > 50.0
-    assert g.dash_wait <= 0.0
+    assert g.dash_wait <= 0.24
 }
 
 test "any run: you stay in the arena and blood stays in the vial" (seed: u64, mut t: std.Tape) {
@@ -140,4 +140,47 @@ test "blood from a gun is half as good" {
     g.step(still())
     assert g.kills == 1
     assert g.blood > 40.0 && g.blood < 40.0 + near * 0.6
+}
+
+priv fn alone(seed: u64) -> bibo.run.Run {
+    let g = bibo.run.start(seed)
+    g.wave = 1
+    g.wave_left = 99.0
+    g.twist_in = 99.0
+    g.spawn_in = 99.0
+    // Far-off shadows, so the room never counts as empty.
+    for k in 0..9 { g.foes.push(bibo.run.Foe { kind: .Aspirin, x: 100.0 + k.to_f64() * 60.0, y: 1100.0, r: 30.0, arriving: 99.0, clock: 9.0 }) }
+    g
+}
+priv fn right() -> bibo.run.Input { bibo.run.Input { mx: 0.0, my: 0.0, ax: 1.0, ay: 0.0, dash: true } }
+
+test "swinging at nothing costs blood" {
+    let g = alone(1)
+    let idle = alone(1)
+    g.step(right())
+    idle.step(still())
+    for _i in 0..14 { g.step(still()); idle.step(still()) }
+    assert g.blood < idle.blood - 2.0
+    assert g.dash_wait > 0.2
+}
+
+test "a riot shield stops a blade head on, but not from behind" {
+    let g = alone(1)
+    g.foes.push(bibo.run.Foe { kind: .Riot, x: g.x + 200.0, y: g.y, r: 40.0, arriving: 0.0, clock: 9.0, fx: -1.0 })
+    g.step(right())
+    for _i in 0..9 { g.step(still()) }
+    assert g.kills == 0
+    let b = alone(1)
+    b.foes.push(bibo.run.Foe { kind: .Riot, x: b.x + 200.0, y: b.y, r: 40.0, arriving: 0.0, clock: 9.0, fx: 1.0 })
+    b.step(right())
+    for _i in 0..9 { b.step(still()) }
+    assert b.kills == 1
+}
+
+test "standing in burning pruno hurts" {
+    let g = alone(1)
+    g.safe = 0.0
+    g.shots.push(bibo.run.Shot { x: g.x + 60.0, y: g.y, vx: 0.0, vy: 0.0, life: -0.01 })
+    g.step(still())
+    assert g.blood < 95.0
 }

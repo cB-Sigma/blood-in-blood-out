@@ -1,10 +1,14 @@
-// Plays runs with bots of different skill and prints how long they last. Usage: pace.mjs game.wasm
+// Plays runs with bots of different habits and prints how long they last. Usage: pace.mjs game.wasm
 import { readFileSync } from 'node:fs'; import { core, bot } from '../web/core.js';
-const c = core((await WebAssembly.instantiate(readFileSync(process.argv[2]), {})).instance);
-for (const [name, skill] of [['does nothing', 0], ['slow hands', .04], ['ok hands', .1], ['fast hands', .3]]) {
-  const T = [], W = [], K = []; let worst = 0, cap = 0; const t0 = performance.now();
-  for (let r = 0; r < 16; r++) { c.start(r * 77 + 5); let s = c.step({ mx: 0, my: 0, ax: 0, ay: 0, dash: false }), n = 0;
-    while (!s.dead && n++ < 60 * 400) { const t = performance.now(); s = c.step(skill ? bot(s, skill) : { mx: 0, my: 0, ax: 0, ay: 0, dash: false }); worst = Math.max(worst, performance.now() - t); }
-    cap += !s.dead; T.push(s.time); W.push(s.wave); K.push(s.kills); if (performance.now() - t0 > 12000) break; }
-  const mid = a => a.sort((x, y) => x - y)[a.length >> 1]; console.log(`${name}: median ${mid(T).toFixed(0)}s (${T[0].toFixed(0)} to ${T.at(-1).toFixed(0)}), wave ${mid(W)}, ${mid(K)} kills, ${cap} still alive, slowest step ${worst.toFixed(1)}ms, ${T.length} runs`);
+const c = core((await WebAssembly.instantiate(readFileSync(process.argv[2]), {})).instance), still = { mx: 0, my: 0, ax: 0, ay: 0, dash: false };
+const near = (s, f) => Math.hypot(f.x - s.x, f.y - s.y);
+// Plays like a person who has learned the rules: flanks shields, leaves bombs, picks targets.
+function careful(s, skill) {
+  const b = bot(s, skill), ok = s.foes.filter(f => f.arriving <= 0 && !(f.kind === 12 && f.mood === 0)).sort((p, q) => near(s, p) - near(s, q)), t = ok[0], fuse = s.shots.find(o => o.life < 0 && near(s, o) < 230);
+  if (fuse) { const l = near(s, fuse) || 1, ax = (s.x - fuse.x) / l, ay = (s.y - fuse.y) / l; return { mx: ax, my: ay, ax: ax * 100, ay: ay * 100, dash: b.dash }; }
+  return t ? { ...b, ax: t.x - s.x, ay: t.y - s.y, dash: near(s, t) < 330 && Math.random() < skill } : { ...b, dash: false };
 }
+const PLAYERS = [['does nothing', () => still], ['taps, never moves', (s, n) => ({ ...still, dash: n % 7 === 0 })], ['mashes the mouse', (s, n) => { const a = n / 40; return { mx: Math.cos(a), my: Math.sin(a), ax: Math.cos(a) * 200, ay: Math.sin(a) * 200, dash: n % 6 === 0 }; }], ['aims, no thinking', s => bot(s, .15)], ['learned, average', s => careful(s, .08)], ['learned, sharp', s => careful(s, .3)]];
+for (const [name, play] of PLAYERS) { const T = [], W = []; const t0 = performance.now();
+  for (let r = 0; r < 30 && performance.now() - t0 < 7000; r++) { c.start(r * 77 + 5); let s = c.step(still), n = 0; while (!s.dead && n++ < 60 * 400) s = c.step(play(s, n)); T.push(s.time); W.push(s.wave); }
+  const at = (a, p) => a.sort((x, y) => x - y)[Math.floor(p * (a.length - 1))]; console.log(`${name.padEnd(20)} median ${at(T, .5).toFixed(0)}s, best ${at(T, 1).toFixed(0)}s, wave ${at(W, .5)} (${T.length} runs)`); }

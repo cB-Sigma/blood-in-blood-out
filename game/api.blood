@@ -15,7 +15,7 @@ namespace bibo.api
     n
 }
 
-/// Layout: 40 numbers about the run, then foes by 7, shots by 3, gifts by 4, events by 4, beams by 3, slugs by 5, fires by 3, crates by 4.
+/// Layout: 40 numbers about the run, then foes by 8, shots by 3, gifts by 4, events by 4, beams by 3, slugs by 5, fires by 3, crates by 4.
 priv fn write(g: bibo.run.Run, mut out: [f32]) -> u32 {
     let head: [f64; 40] = [
         g.x, g.y, g.vx, g.vy, g.blood, g.score.to_f64(), g.kills.to_f64(), g.combo.to_f64(), g.combo_left, g.wave.to_f64(), g.time,
@@ -34,8 +34,9 @@ priv fn write(g: bibo.run.Run, mut out: [f32]) -> u32 {
         out[n + 3] = f.arriving.to_f32()
         out[n + 4] = f.mood.to_f64().to_f32()
         out[n + 5] = f.hp.to_f64().to_f32()
-        out[n + 6] = f.vx.to_f32()
-        n += 7
+        out[n + 6] = f.fx.to_f32()
+        out[n + 7] = f.fy.to_f32()
+        n += 8
     }
     for s in g.shots { out[n] = s.x.to_f32(); out[n + 1] = s.y.to_f32(); out[n + 2] = s.life.to_f32(); n += 3 }
     for p in g.gifts { out[n] = bibo.run.crew_id(p.crew).to_f64().to_f32(); out[n + 1] = p.x.to_f32(); out[n + 2] = p.y.to_f32(); out[n + 3] = p.life.to_f32(); n += 4 }
