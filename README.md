@@ -44,7 +44,7 @@ Open `index.html`. It is one file and needs no server.
 ## Difficulty
 
 `scripts/pace.mjs` plays the game with bots of different habits. Current targets: holding a direction and
-mashing lasts about 80 seconds, careful play about 125, and tapping without steering about 10.
+mashing lasts about 95 seconds, careful play about 140, and tapping without steering about 15.
 
 ## Player count
 
